@@ -1,8 +1,10 @@
 /* Púlpito Bible — offline app shell, shared by web and Android PWA */
 "use strict";
-const CACHE_NAME = "pulpito-bible-shell-v84-ebooks";
+const CACHE_NAME = "pulpito-bible-shell-v85-reference-routing";
 const APP_SHELL = [
-  "/ebook-modules.js?v=20261123-ebooks",
+  "/scripture-references.js?v=20261130-reference-routing",
+  "/reference-review.js?v=20261130-reference-routing",
+  "/ebook-modules.js?v=20261130-reference-routing",
   "/ebook-mobi.js",
   "/commentary-marks.js?v=20261123-ebooks",
   "/morphology.js?v=20261119-morphology-tutor",
@@ -11,9 +13,9 @@ const APP_SHELL = [
   "/",
   "/pulpito.html",
   "/styles.css?v=20261122-comment-marks",
-  "/window-ui.js?v=20261123-ebooks",
+  "/window-ui.js?v=20261130-reference-routing",
   "/split-study.js?v=20261122-comment-marks",
-  "/app.js?v=20261123-ebooks",
+  "/app.js?v=20261130-reference-routing",
   "/pulpito-manifest.webmanifest"
 ];
 const CDN_HOSTS = new Set([

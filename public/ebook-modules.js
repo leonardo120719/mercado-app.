@@ -32,7 +32,8 @@
   function extractSections(root, toc, sections) {
     const skip = new Set(["script", "style", "head", "title", "noscript", "template", "nav", "svg", "math", "iframe", "object"]);
     const blocks = new Set(["address", "article", "blockquote", "dd", "div", "dt", "figcaption", "li", "p", "pre", "section", "td", "th"]);
-    let section = { title: toc.get("") || "", blocks: [] };
+    let section = { title: toc.get("") || "", blocks: [], contextTitles: [] };
+    const headingStack = [];
     let buffer = "";
     const flush = () => {
       const line = buffer.replace(/\s+/g, " ").trim();
@@ -60,12 +61,15 @@
       if (tocTitle || heading) {
         flush();
         const text = heading ? unpack(node) : "";
+        const level = heading ? Number(tag.slice(1)) : 0;
+        const parents = level ? headingStack.slice(0, level).filter(Boolean) : [];
+        if (level) { headingStack[level] = tocTitle || text; headingStack.length = level + 1; }
         if (tocTitle || (!toc.size && /^h[12]$/.test(tag) && text && section.blocks.length)) {
           finish();
-          section = { title: tocTitle || text, blocks: [] };
+          section = { title: tocTitle || text, blocks: [], contextTitles: parents };
         }
         if (text) {
-          section.title ||= text;
+          if (!section.title) { section.title = text; section.contextTitles = parents; }
           section.blocks.push({ text, heading: true });
           return;
         }
@@ -215,6 +219,7 @@
   }
 
   function commentaryRows(sections, parseReference) {
+    if(global.PBScriptureRefs)return global.PBScriptureRefs.analyze(sections).rows;
     const rows = [];
     for (const section of sections) {
       let ref = parseReference(section.title), lines = [];
@@ -243,3 +248,4 @@
 
   global.PBEbookModules = { parse, commentaryRows };
 })(window);
+

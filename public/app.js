@@ -411,7 +411,7 @@ function recordSet(result){return (result||[]).flatMap(function(r){return r.valu
 function getInfo(db){if(!recordSet(db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='info'")).length)return {};try{var rows=recordSet(db.exec("SELECT * FROM info")),obj={};rows.forEach(function(r){obj[String(r.name||r.key||"").toLowerCase()]=String(r.value||"");});return obj;}catch(e){return {};}}
 function ensureBook(x){if(typeof x==="number"||/^\d+$/.test(String(x)))return idToBook[Number(x)]||canonical[Number(x)-1]||null;var name=String(x||"").toLowerCase().trim();var found=canonical.find(function(slug){return slug===name;});return found||null;}
 function normalizeBible(rows){var groups=new Map();var count=0;rows.forEach(function(r){var book=ensureBook(r.book||r.book_slug||r.book_number||r.bookid||r.book_id),ch=Number(r.chapter||r.chapter_number),v=Number(r.verse||r.number);if(!book||!Number.isInteger(ch)||ch<1||ch>200||!Number.isInteger(v)||v<1||v>200)return;var content=String(r.text??r.content??"").slice(0,15000);var key=book+"/"+ch;if(!groups.has(key))groups.set(key,{book:book,chapter:ch,verses:[]});groups.get(key).verses.push({number:v,text:content});count++;});groups.forEach(function(row){row.verses.sort(function(a,b){return a.number-b.number;});});if(!count)throw Error("Não encontrei versículos reconhecíveis no módulo.");return {groups:Array.from(groups.values()),count:count};}
-function normalizeCommentaries(rows){var groups=new Map(),count=0;rows.forEach(function(r){var book=ensureBook(r.book||r.book_slug||r.book_number||r.book_id);if(!book)return;var cf=Number(r.chapter_number_from??r.chapter??r.chapter_from??0);var vf=Number(r.verse_number_from??r.verse??r.verse_from??0);var ct=Number(r.chapter_number_to??r.chapter_to??cf);var vt=Number(r.verse_number_to??r.verse_to??0);var txt=simplifyText(r.text??r.commentary??r.content).slice(0,20000);if(!txt||!Number.isInteger(cf)||cf<0||cf>200)return;var entry={fromChapter:cf,fromVerse:vf,toChapter:ct||cf,toVerse:vt,marker:String(r.marker||""),text:txt};if(!groups.has(book))groups.set(book,{book:book,entries:[]});groups.get(book).entries.push(entry);count++;});if(!count)throw Error("Não encontrei comentários vinculados a passagens.");return {groups:Array.from(groups.values()),count:count};}
+function normalizeCommentaries(rows){rows=expandCommentaryReferences(rows);var groups=new Map(),count=0;rows.forEach(function(r){var book=ensureBook(r.book||r.book_slug||r.book_number||r.book_id);if(!book)return;var cf=Number(r.chapter_number_from??r.chapter??r.chapter_from??0);var vf=Number(r.verse_number_from??r.verse??r.verse_from??0);var ct=Number(r.chapter_number_to??r.chapter_to??cf);var vt=Number(r.verse_number_to??r.verse_to??0);var txt=simplifyText(r.text??r.commentary??r.content).slice(0,20000);if(!txt||!Number.isInteger(cf)||cf<0||cf>200)return;var entry={fromChapter:cf,fromVerse:vf,toChapter:ct||cf,toVerse:vt,marker:String(r.marker||""),text:txt};if(!groups.has(book))groups.set(book,{book:book,entries:[]});groups.get(book).entries.push(entry);count++;});if(!count)throw Error("Não encontrei comentários vinculados a passagens.");return {groups:Array.from(groups.values()),count:count};}
 
 function dictTopic(x){var s=String(x==null?"":x).trim(),m=/^([GH])0*(\d{1,5})$/i.exec(s);return m?m[1].toUpperCase()+Number(m[2]):s.toLocaleLowerCase("pt-BR");}
 function normalizeDictionary(rows){
@@ -766,19 +766,52 @@ async function parseZip(file){
  if(!first)throw Error("ZIP sem banco de dados reconhecido. Arquivos encontrados: "+entries.slice(0,12).map(function(e){return e.name;}).join(", ")+". Use um módulo SQLite3/DB/BBM compatível ou pacote JSON.");
  return [pickJson(JSON.parse(await first.async("string")),file.name)];
 }
+function ebookParsed(ebook,decision){
+ var normalized=decision.kind==="commentary"?normalizeCommentaries(decision.analysis.rows):{groups:[],count:ebook.sections.length};
+ var report=decision.analysis&&decision.analysis.report;
+ return {type:decision.kind,ebook:ebook.sections,name:ebook.title,abbreviation:ebook.format,format:ebook.format,language:ebook.language||"não informada",license:ebook.rights,description:ebook.description,groups:normalized.groups,count:normalized.count,
+ routingReport:report?{version:1,blocks:report.blocks,linkedBlocks:report.linkedBlocks,unlinkedBlocks:report.unlinkedBlocks,links:normalized.count,methods:report.methods,fallback:report.fallback}:null};
+}
+async function reindexEbook(id){
+ if(busy){notify("Aguarde a operação de módulos terminar.");return;}
+ var meta=modules.find(function(m){return m.id===id&&m.ebook;});if(!meta)return;busy=true;
+ try{
+  var stored=await getEbook(id);if(!stored||!Array.isArray(stored.sections))throw Error("O texto original deste livro não está disponível.");
+  var ebook={sections:stored.sections,title:meta.name,format:meta.format,language:meta.language,rights:meta.license,description:meta.description};
+  var decision=await window.PBReferenceReview.open(ebook);if(!decision)return;
+  var parsed=ebookParsed(ebook,decision),oldKeys=await relatedKeys("commentaries",id),db=await dbOpen();
+  var next=Object.assign({},meta,{type:parsed.type,count:parsed.count,routingReport:parsed.routingReport,updatedAt:Date.now()});
+  await new Promise(function(resolve,reject){
+   var tx=db.transaction(["modules","commentaries"],"readwrite");tx.oncomplete=resolve;tx.onabort=function(){reject(tx.error||Error("A atualização foi interrompida. Os vínculos anteriores foram preservados."));};tx.onerror=function(){reject(tx.error||Error("Não foi possível atualizar o índice."));};
+   try{var comments=tx.objectStore("commentaries");oldKeys.forEach(function(k){comments.delete(k);});
+   parsed.groups.forEach(function(g){comments.put(Object.assign({key:id+"/"+g.book,moduleId:id},g));});tx.objectStore("modules").put(next);}catch(error){tx.abort();reject(error);}
+  });
+  await loadCatalog();onUpdated();lastStatus=next.routingReport?"Referências reconhecidas: "+next.routingReport.linkedBlocks+" parágrafos vinculados; "+next.routingReport.unlinkedBlocks+" sem ligação. O livro completo foi preservado.":"Livro preservado sem índice de comentários.";renderPage();notify("Reconhecimento atualizado.");
+ }finally{busy=false;}
+}
+function expandCommentaryReferences(rows){
+ if(!window.PBScriptureRefs)return rows;
+ return rows.flatMap(function(row){
+  var supplied=row.book||row.book_slug||row.book_number||row.book_id;
+  var named=window.PBScriptureRefs.resolveBook(supplied),known=ensureBook(supplied)||(named&&named.slug);
+  var hasAddress=(row.chapter_number_from??row.chapter??row.chapter_from)!==undefined;
+  if(known&&hasAddress)return [Object.assign({},row,{book:known})];
+  var options={context:known?{book:known,chapter:Number(row.chapter)||0}:null};
+  var refs=window.PBScriptureRefs.find([row.reference,row.passage,row.title,row.marker].filter(Boolean).join(" "),options);
+  if(!refs.length)refs=window.PBScriptureRefs.find(simplifyText(row.text??row.commentary??row.content),options);
+  return refs.map(function(r){return Object.assign({},row,{book:r.book,chapter:r.chapter,verse:r.verse,chapter_to:r.endChapter,verse_to:r.endVerse,marker:(row.marker||row.title||"")+" · referência reconhecida: "+window.PBScriptureRefs.format(r)});});
+ });
+}
 async function parseFile(file, indexEbook){
  var name=file.name.toLowerCase();
  if (/\.(epub|mobi)$/.test(name)) {
-  var ebook=await window.PBEbookModules.parse(file),groups=[],count=ebook.sections.length;
-  if(indexEbook){
-   var rows=window.PBEbookModules.commentaryRows(ebook.sections,parseEbookReference);
-   if(!rows.length)throw Error("Nenhuma seção identifica uma passagem bíblica, como João 15:5. Selecione Livro e importe novamente.");
-   var normalized=normalizeCommentaries(rows);
-   groups=normalized.groups;count=normalized.count;
-  }
-  return [{type:indexEbook?"commentary":"ebook",ebook:ebook.sections,name:ebook.title||file.name.replace(/\.[^.]+$/,""),
-   abbreviation:ebook.format,format:ebook.format,language:ebook.language||"não informada",license:ebook.rights,
-   description:ebook.description,groups:groups,count:count}];
+  var ebook=await window.PBEbookModules.parse(file);
+  ebook.title=ebook.title||file.name.replace(/\.[^.]+$/,"");
+  var mode=typeof indexEbook==="string"?indexEbook:indexEbook?"commentary":"ebook",decision;
+  if(mode==="ebook")decision={kind:"ebook",analysis:null};
+  else decision=await window.PBReferenceReview.open(ebook);
+  if(!decision){var cancel=Error("Importação cancelada");cancel.code="IMPORT_CANCELLED";throw cancel;}
+  return [ebookParsed(ebook,decision)];
  }
  if(name.endsWith(".zip")){
   if(file.size>70*1024*1024)throw Error("O ZIP excede 70 MB compactados.");
@@ -820,7 +853,7 @@ async function saveEbook(parsed,filename){
  var id="ebook-"+filenameSlug(filename)+"-"+suffix+"-"+(parsed.type==="commentary"?"c":"b");
  var meta={id:id,type:parsed.type,ebook:true,name:String(parsed.name).slice(0,130),abbreviation:parsed.abbreviation,
   format:parsed.format,language:String(parsed.language).slice(0,60),license:String(parsed.license||"não informada").slice(0,400),
-  description:String(parsed.description||"").slice(0,400),count:parsed.count,file:filename,installedAt:Date.now()};
+  description:String(parsed.description||"").slice(0,400),count:parsed.count,file:filename,installedAt:Date.now(),routingReport:parsed.routingReport||null};
  await new Promise(function(resolve,reject){
   var tx=db.transaction(["modules","ebooks","commentaries"],"readwrite");
   tx.oncomplete=resolve;
@@ -848,16 +881,16 @@ async function importFiles(files){
  if(busy)return;
  var permission=document.getElementById("module-rights");
  if(!permission||!permission.checked){notify("Confirme que os arquivos foram obtidos legalmente.");return;}
- var indexEbook=document.getElementById("module-ebook-kind")?.value==="commentary";
+ var indexEbook=document.getElementById("module-ebook-kind")?.value||"auto";
  busy=true;
- var ok=[],duplicates=[],problems=[];
+ var ok=[],duplicates=[],problems=[],cancelled=[];
  try{
   await loadCatalog();
   importStatus("Verificando os arquivos…");
   for(var file of files){
    try{
     var isEbook=/\.(epub|mobi)$/i.test(file.name);
-    var existing=installedModule(isEbook?{type:indexEbook?"commentary":"ebook",ebook:true}:null,file.name);
+    var existing=isEbook?(installedModule({type:"ebook",ebook:true},file.name)||installedModule({type:"commentary",ebook:true},file.name)):installedModule(null,file.name);
     if(existing){duplicates.push(existing.name);continue;}
     if(!isEbook&&window.PBDevBridge&&await window.PBDevBridge.isModule(file)){
      var devotional=await window.PBDevBridge.installFile(file);
@@ -873,15 +906,16 @@ async function importFiles(files){
      ok.push(meta.name+" ("+meta.count+" itens)");
     }
    }catch(error){
-    if(error.code==="MODULE_ALREADY_INSTALLED")duplicates.push(error.moduleName);
+    if(error.code==="IMPORT_CANCELLED")cancelled.push(file.name);
+    else if(error.code==="MODULE_ALREADY_INSTALLED")duplicates.push(error.moduleName);
     else problems.push(file.name+": "+(error.message||String(error)));
    }
   }
   lastStatus=(ok.length?"Instalados: "+ok.join("; ")+". ":"")+
    (duplicates.length?"Já instalado(s): "+duplicates.join("; ")+". ":"")+
-   (problems.length?"Não instalados: "+problems.join("; "):"");
+   (problems.length?"Não instalados: "+problems.join("; "):"")+(cancelled.length?" Cancelados: "+cancelled.join("; "):"");
   renderPage();
-  notify(duplicates.length?"Módulo já instalado: "+duplicates.join(", "):ok.length?ok.length+" módulo(s) instalado(s).":"Não foi possível importar os arquivos.");
+  notify(duplicates.length?"Módulo já instalado: "+duplicates.join(", "):ok.length?ok.length+" módulo(s) instalado(s).":cancelled.length?"Importação cancelada.":"Não foi possível importar os arquivos.");
  }finally{busy=false;}
 }
 async function removeModule(id){
@@ -1005,11 +1039,11 @@ function getUiMarkup(){
  '<div class="grid-2"><section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Instalar arquivos</h2><span class="chip greenish">Local • sem envio para servidor</span></div>'+
  '<label class="module-upload"><span class="module-upload-icon">⇧</span><strong>Escolher ZIP, SQLite3, BBM, JSON, EPUB ou MOBI</strong><span>Importe módulos MyBible, Púlpito Bible ou livros digitais.</span><input id="module-file" type="file" multiple accept=".zip,.sqlite3,.sqlite,.db,.bbm,.json,.epub,.mobi,application/epub+zip,application/x-mobipocket-ebook,application/octet-stream"></label>'+
  '<label class="module-rights"><input id="module-rights" type="checkbox"> <span>Declaro que tenho permissão de utilizar os arquivos e que não vou redistribuir conteúdo protegido sem autorização.</span></label>'+
- '<label class="label" for="module-ebook-kind">Instalar EPUB ou MOBI como</label><select class="field" id="module-ebook-kind"><option value="ebook">Livro</option><option value="commentary">Livro e comentário bíblico</option></select><p class="feature-note">Escolha o tipo antes de selecionar os arquivos. O modo comentário indexa seções identificadas por referências como João 15:5. EPUB e MOBI de até 32 MB sem DRM são importados para leitura de texto.</p>'+
+ '<label class="label" for="module-ebook-kind">Instalar EPUB ou MOBI como</label><select class="field" id="module-ebook-kind"><option value="auto">Reconhecer referências e conectar à Bíblia</option><option value="ebook">Somente livro</option><option value="commentary">Livro e comentário bíblico (revisar vínculos)</option></select><p class="feature-note">Escolha o tipo antes de selecionar os arquivos. O reconhecimento combina nomes completos, abreviações, intervalos, listas, títulos e contexto de capítulo. Confira as associações antes de instalar e informe uma passagem principal para partes sem referência. Citações de apoio são identificadas como citações. EPUB e MOBI de até 32 MB sem DRM são importados para leitura de texto.</p>'+
  '<p class="feature-note">Aceita ZIP contendo *.SQLite3, arquivos SQLite3 avulsos e ZIP/JSON estruturado para Púlpito Bible. Para o Champlin: ZIP de ~38 MB contendo SQLite3 de 124 MB, agora aceito. Módulos grandes são instalados por capítulo e podem exigir espaço e memória do aparelho. Limite: 70 MB por ZIP e 160 MB por SQLite3.</p>'+
  '<div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0"><button class="btn primary" id="module-backup" type="button">↓ Fazer backup dos módulos</button><label class="btn" style="cursor:pointer">↑ Restaurar backup<input id="module-restore" type="file" accept=".json,application/json,text/plain,application/octet-stream" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><p class="feature-note">Salve o backup nos arquivos do celular. Para restaurar, toque em Restaurar backup e procure o arquivo JSON em Downloads, Arquivos ou outra pasta do aparelho.</p><button class="btn" id="module-sample" type="button">↓ Baixar pacote de exemplo</button><p id="module-status" class="module-status" role="status" aria-live="polite">'+clean(lastStatus)+'</p></section>'+
  '<section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Meus módulos instalados</h2><span class="chip goldish">'+modules.length+' módulo(s)</span></div>'+
- (modules.length?modules.map(function(m){return '<div class="module-installed"><div><span class="chip">'+(m.type==="bible"?"BÍBLIA":m.type==="dictionary"?"DICIONÁRIO":m.type==="ebook"?"LIVRO":"COMENTÁRIO")+'</span><h3>'+clean(m.name)+'</h3><p class="tiny muted">'+clean(m.abbreviation)+" · "+clean(m.language)+" · "+m.count+(m.type==="ebook"?" seções":" itens")+'</p><p class="tiny muted">'+clean(m.format)+" · "+clean(m.license)+'</p></div><div class="row">'+(m.type==="bible"?'<button class="btn slim" data-module-activate="'+clean(m.id)+'">Ler agora</button>':"")+(m.ebook?'<button class="btn slim" data-module-ebook="'+clean(m.id)+'">Abrir livro</button>':"")+'<button class="btn slim" data-module-remove="'+clean(m.id)+'">Remover</button></div></div>';}).join(""):'<div class="empty">Nenhum módulo externo instalado ainda.</div>')+'</section></div>'+
+ (modules.length?modules.map(function(m){return '<div class="module-installed"><div><span class="chip">'+(m.type==="bible"?"BÍBLIA":m.type==="dictionary"?"DICIONÁRIO":m.type==="ebook"?"LIVRO":"COMENTÁRIO")+'</span><h3>'+clean(m.name)+'</h3><p class="tiny muted">'+clean(m.abbreviation)+" · "+clean(m.language)+" · "+m.count+(m.type==="ebook"?" seções":" itens")+'</p><p class="tiny muted">'+clean(m.format)+" · "+clean(m.license)+'</p></div><div class="row">'+(m.type==="bible"?'<button class="btn slim" data-module-activate="'+clean(m.id)+'">Ler agora</button>':"")+(m.ebook?'<button class="btn slim" data-module-ebook="'+clean(m.id)+'">Abrir livro</button>':"")+(m.ebook?'<button class="btn slim" data-module-reindex="'+clean(m.id)+'">Reconhecer referências</button>':"")+'<button class="btn slim" data-module-remove="'+clean(m.id)+'">Remover</button></div></div>';}).join(""):'<div class="empty">Nenhum módulo externo instalado ainda.</div>')+'</section></div>'+
  '<section class="card card-pad" style="margin-top:18px"><div class="panel-heading"><h2 class="section-heading">Consultar dicionário Strong</h2><span class="chip greenish">Léxicos instalados</span></div><div class="search-bar"><input id="dictionary-query" class="field" placeholder="Ex.: H7563 ou G3306"><button id="dictionary-search" class="btn primary" type="button">Consultar</button></div><div id="dictionary-results" class="feature-note" role="status" aria-live="polite">Após instalar um léxico, consulte aqui ou toque no número Strong dentro da Bíblia.</div></section><section class="card card-pad" style="margin-top:18px"><div class="panel-heading"><h2 class="section-heading">Traduções desejadas</h2><span class="chip">Disponíveis via importação autorizada</span></div>'+
  '<div class="module-catalog">'+requested.map(function(t){var found=modules.find(function(m){return m.type==="bible"&&((m.abbreviation||"").toUpperCase()===t.code||(m.name||"").toLowerCase()===t.name.toLowerCase());});return '<div class="module-catalog-item"><div><strong>'+clean(t.code)+' · '+clean(t.name)+'</strong><p>'+clean(t.holder)+' · '+clean(t.status)+'</p></div><span class="chip '+(found?"greenish":"")+'">'+(found?"Instalado":"Não incluído")+'</span></div>';}).join("")+'</div>'+
  '<p class="feature-note">NVI, NTLH, NAA e ACF não são fornecidas nem baixadas automaticamente pelo aplicativo. A King James de 1611 também exige verificação dos direitos aplicáveis à edição e ao território. A instalação depende de arquivo compatível obtido com autorização.</p></section>'+
@@ -1038,8 +1072,9 @@ async function downloadSample(){
 }
 document.addEventListener("change",function(e){if(e.target&&e.target.id==="module-restore"){var f=e.target.files&&e.target.files[0];if(f)restoreModules(f).catch(function(err){notify("Não foi possível restaurar: "+err.message);});e.target.value="";return;}if(e.target&&e.target.id==="module-file"){var files=Array.from(e.target.files||[]);if(files.length)importFiles(files);e.target.value="";}});
 document.addEventListener("click",function(e){
- var act=e.target&&e.target.closest&&e.target.closest("[data-module-remove],[data-module-activate],[data-module-ebook],#module-sample,#module-backup,#dictionary-search");
+ var act=e.target&&e.target.closest&&e.target.closest("[data-module-remove],[data-module-activate],[data-module-ebook],[data-module-reindex],#module-sample,#module-backup,#dictionary-search");
  if(!act)return;
+ if(act.dataset.moduleReindex){reindexEbook(act.dataset.moduleReindex).catch(function(error){notify("Não foi possível reconhecer: "+error.message);});return;}
  if(act.id==="module-backup"){backupModules().catch(function(err){notify("Falha no backup: "+err.message);});return;}if(act.id==="module-sample"){downloadSample();return;}if(act.id==="dictionary-search"){searchDictionaryUi();return;}
  if(act.dataset.moduleRemove){removeModule(act.dataset.moduleRemove);return;}
  if(act.dataset.moduleEbook){onOpenEbook(act.dataset.moduleEbook);return;}
@@ -1379,6 +1414,17 @@ function referenceButton(label,reference){
  return '<button type="button" class="pb-dict-inline-link pb-bible-reference" data-pb-study-link="reference" data-reference="'+escapeHtml(reference)+'" aria-label="Abrir '+escapeHtml(reference)+' na Bíblia">'+escapeHtml(label)+'</button>';
 }
 function linkifyText(value,terms,originalScript,context){
+ if(global.PBScriptureRefs){
+  var source=String(value==null?"":value),links=global.PBScriptureRefs.find(source,{context:context,allowChapterLabel:false}),tokens=links.map(function(r){return {start:r.start,end:r.end,html:referenceButton(source.slice(r.start,r.end),global.PBScriptureRefs.format(r))};});
+  for(var code of source.matchAll(/(?<![\p{L}\p{N}])([GH][ \t]*0*\d{1,5}[a-z]?)(?![\p{L}\p{N}])/giu)){
+   if(tokens.some(function(t){return code.index<t.end&&code.index+code[0].length>t.start;}))continue;
+   var strong=code[1].replace(/\s+/g,"").toUpperCase().replace(/^([GH])0+/,"$1");
+   tokens.push({start:code.index,end:code.index+code[0].length,html:'<button type="button" class="pb-dict-inline-link" data-pb-study-link="strong" data-strong-code="'+escapeHtml(strong)+'" title="Abrir léxico Strong '+escapeHtml(strong)+'">'+escapeHtml(strong)+'</button>'});
+  }
+  tokens.sort(function(a,b){return a.start-b.start;});var result="",position=0;
+  tokens.forEach(function(t){if(t.start<position)return;result+=highlightText(source.slice(position,t.start),terms,originalScript)+t.html;position=t.end;});
+  return result+highlightText(source.slice(position),terms,originalScript);
+ }
  var raw=String(value==null?"":value),aliases=FALLBACK_LINK_BOOKS.concat(config?.getBookAliases()||[]);
  var books=Array.from(new Set(aliases.filter(Boolean))).sort(function(a,b){return b.length-a.length;}).map(escapeRegex).join("|");
  var verseRange="\\d{1,3}(?:[ \\t]*[-–—][ \\t]*(?:\\d{1,3}[:.,][ \\t]*)?\\d{1,3})?";
@@ -3082,6 +3128,7 @@ function pb2RenderSearchReader(reader){
  root.querySelector("#pb2-commentary-reader-reference").textContent=item.reference||"";
  root.querySelector("#pb2-commentary-reader-position").textContent=(reader.index+1)+" de "+reader.items.length;
  root.querySelector("#pb2-commentary-reader-text").textContent=item.text||"";
+ if(reader.resultAttribute==="data-pb2-commentary-index")root.querySelector("#pb2-commentary-reader-text").innerHTML=window.PBConnections.linkifyText(item.text||"",[],false,{book:item.book,chapter:item.fromChapter});
  if(window.PBCommentMarks&&reader.resultAttribute==="data-pb2-commentary-index")window.PBCommentMarks.attach(root.querySelector("#pb2-commentary-reader-text"),item,{book:item.book,chapter:item.fromChapter,verse:item.fromVerse,name:(books.find(function(b){return b.slug===item.book;})||{}).name});
  root.querySelector('[data-pb2-reader-action="previous"]').disabled=reader.index===0;
  root.querySelector('[data-pb2-reader-action="next"]').disabled=reader.index===reader.items.length-1;
@@ -3823,7 +3870,7 @@ async function pbWinLoad(w){
   }else if(w.type==="commentary"){
    var verse=w.group==="A"?(Number(state.selectedVerse)||1):(Number(w.verse)||1);
    var items=await PBModules.getCommentaries(book,chapter,verse,w.moduleId||undefined);
-   html=items.length?items.map(function(x){return '<p><strong>'+esc(x.moduleName)+'</strong> · '+esc(selected.name+" "+chapter+":"+verse)+'</p><p style="white-space:pre-wrap"'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,{book:book,name:selected.name,chapter:chapter,verse:verse}):'')+'>'+esc(x.text)+'</p>';}).join(""):"Nenhum comentário disponível para este versículo.";
+   html=items.length?items.map(function(x){return '<p><strong>'+esc(x.moduleName)+'</strong> · '+esc(selected.name+" "+chapter+":"+verse)+'</p><p style="white-space:pre-wrap"'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,{book:book,name:selected.name,chapter:chapter,verse:verse}):'')+'>'+window.PBConnections.linkifyText(x.text,[],false,{book:book,chapter:chapter,name:selected.name})+'</p>';}).join(""):"Nenhum comentário disponível para este versículo.";
   }else if(w.type==="dictionary"){
    if(!w.term)html="Informe uma palavra ou número Strong no campo acima.";
    else{var entries=await PBModules.getDictionaryEntry(w.term,w.moduleId||undefined);html=entries.length?entries.map(function(x){return '<p><strong>'+esc(x.moduleName||x.term||w.term)+'</strong></p><p>'+esc(x.text||x.definition||"")+'</p>';}).join(""):"Nenhuma definição encontrada nos módulos instalados.";}
@@ -5207,6 +5254,7 @@ function startBuildUpdateWatcher(){
 startBuildUpdateWatcher();
 
 })();
+
 
 
 
