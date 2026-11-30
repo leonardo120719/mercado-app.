@@ -545,12 +545,12 @@ window.PBWindowUI.createReaderManager=function(env){
     paneResult(body,serial,pane.searchResults.length?pane.searchResults.map(function(x,i){
      var book=env.books.find(function(item){return item.slug===x.book;});
      var label=(book?book.name:x.book)+" "+(x.fromChapter||1)+(x.fromVerse?":"+x.fromVerse:"");
-     return '<article class="pb-mw-entry"><strong>'+esc(x.moduleName||"Comentário")+' · '+esc(label)+'</strong><p'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,ref):'')+'>'+esc(x.text||"")+'</p><div class="pb-mw-entry-actions"><button type="button" data-pbmw-action="insert-commentary" data-pane-id="'+esc(pane.id)+'" data-result-index="'+i+'">Inserir no sermão</button><button type="button" data-pbmw-open-ref data-book="'+esc(x.book)+'" data-chapter="'+Number(x.fromChapter||1)+'" data-verse="'+Number(x.fromVerse||1)+'">Abrir passagem</button></div></article>';
+     return '<article class="pb-mw-entry"><strong>'+esc(x.moduleName||"Comentário")+' · '+esc(label)+'</strong><p'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,ref):'')+'>'+PBConnections.linkifyText(x.text||"",[],false,Object.assign({},ref,{book:x.book||ref.book,chapter:x.fromChapter||ref.chapter}))+'</p><div class="pb-mw-entry-actions"><button type="button" data-pbmw-action="insert-commentary" data-pane-id="'+esc(pane.id)+'" data-result-index="'+i+'">Inserir no sermão</button><button type="button" data-pbmw-open-ref data-book="'+esc(x.book)+'" data-chapter="'+Number(x.fromChapter||1)+'" data-verse="'+Number(x.fromVerse||1)+'">Abrir passagem</button></div></article>';
     }).join(""):'<p class="pb-mw-empty">Nenhum comentário encontrado para este termo.</p>');
    }else{
     try{var rows=await PBModules.getCommentaries(ref.book,ref.chapter,ref.verse,pane.moduleId||undefined);
      pane.commentRows=rows;
-     paneResult(body,serial,rows.length?rows.map(function(x,i){return '<article class="pb-mw-entry"><strong>'+esc(x.moduleName||"Comentário")+'</strong><p'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,ref):'')+'>'+esc(x.text||"")+'</p><div class="pb-mw-entry-actions"><button type="button" data-pbmw-action="insert-commentary" data-pane-id="'+esc(pane.id)+'" data-result-index="'+i+'">Inserir no sermão</button></div></article>';}).join(""):'<p class="pb-mw-empty">Nenhum comentário disponível para esta passagem.</p>');
+     paneResult(body,serial,rows.length?rows.map(function(x,i){return '<article class="pb-mw-entry"><strong>'+esc(x.moduleName||"Comentário")+'</strong><p'+(window.PBCommentMarks?window.PBCommentMarks.attrs(x,ref):'')+'>'+PBConnections.linkifyText(x.text||"",[],false,Object.assign({},ref,{book:x.book||ref.book,chapter:x.fromChapter||ref.chapter}))+'</p><div class="pb-mw-entry-actions"><button type="button" data-pbmw-action="insert-commentary" data-pane-id="'+esc(pane.id)+'" data-result-index="'+i+'">Inserir no sermão</button></div></article>';}).join(""):'<p class="pb-mw-empty">Nenhum comentário disponível para esta passagem.</p>');
     }catch(error){paneResult(body,serial,'<p class="pb-mw-empty">'+esc(error.message)+'</p>');}
    }
   }else if(pane.type==="ebook"){
@@ -576,8 +576,10 @@ window.PBWindowUI.createReaderManager=function(env){
      }).join("")+'</select></label><div class="row"><button type="button" class="btn slim" data-pbmw-action="ebook-prev"'+paneAttr+(index===0?" disabled":"")+'>‹ Anterior</button><button type="button" class="btn slim" data-pbmw-action="ebook-next"'+paneAttr+(index===sections.length-1?" disabled":"")+'>Próxima ›</button></div>');
      var text=section.blocks.map(function(block){return block.text;}).join("\n\n");
      var attrs=window.PBCommentMarks?.ebookAttrs(selectedBook,section.title,index,text)||"";
+     var ebookReference=window.PBScriptureRefs?.find(section.title)[0]||null;
      paneResult(body,serial,'<article class="pb-mw-entry"><h3>'+esc(section.title)+'</h3><div'+attrs+'>'+section.blocks.map(function(block){
-      return block.heading?'<p><strong>'+esc(block.text)+'</strong></p>':'<p>'+esc(block.text)+'</p>';
+      var recognized=window.PBScriptureRefs?.find(block.text,{context:ebookReference,heading:!!block.heading,allowChapterLabel:false})||[];if((block.heading||!ebookReference)&&recognized.length)ebookReference=recognized[0];
+      var linked=PBConnections.linkifyText(block.text,[],false,ebookReference);return block.heading?'<p><strong>'+linked+'</strong></p>':'<p>'+linked+'</p>';
      }).join("")+'</div></article>');
     }
    }catch(error){paneResult(body,serial,'<p class="pb-mw-empty">'+esc(error.message)+'</p>');}
@@ -929,4 +931,5 @@ window.PBWindowUI.createReaderManager=function(env){
  return {isActive:isActive,prepareReaderState:prepareReaderState,mount:mount,unmount:unmount,setLayout:setLayout,splitPane:splitPane,openTool:openTool,assignLinkSet:assignLinkSet,saveLayoutSnapshot:saveLayoutSnapshot,restoreLayoutSnapshot:restoreLayoutSnapshot,referenceChanged:referenceChanged,readerReady:readerReady,sourceReference:sourceReference,selfTest:selfTest,getState:function(){return JSON.parse(JSON.stringify(cfg));}};
 
 };
+
 
