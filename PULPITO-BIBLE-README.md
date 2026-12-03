@@ -363,3 +363,12 @@ O comportamento final de toque/pressão longa deve ser conferido no aparelho do 
 - **Instalação:** abra `https://pulpito-bible.onrender.com` no Google Chrome do Android, toque em **Instalar** no cabeçalho ou abra o menu `⋮` e selecione **Instalar app**. Se o Chrome oferecer apenas **Adicionar à tela inicial**, confirme essa opção. Depois, o ícone Púlpito Bible ficará disponível junto aos demais aplicativos.
 - **Limite offline:** a interface e os módulos já importados no aparelho ficam disponíveis conforme o cache local do navegador. A consulta de novas passagens, a API Midvash e recursos que dependem de serviços externos continuam exigindo internet. Os módulos importados permanecem no armazenamento local do navegador e não são sincronizados automaticamente entre aparelhos.
 - O build do Render deve continuar copiando `pulpito.html` para `public/index.html`, `styles.css` para `public/styles.css` e `app.js` para `public/app.js`, preservando os novos arquivos PWA já existentes em `public/`.
+
+
+## Exegese acadêmica sob solicitação — 03/12/2026
+
+O leitor oferece a ação **Exegese** separada do Instrutor geral. Ela é manual: não executa ao navegar nem trocar tradução. A ação envia a seleção do(s) versículo(s) e, quando disponível, o capítulo completo para contextualização (até 12.000 caracteres). O pedido acadêmico separa observação textual, dados documentados, inferência e aplicação; demonstra o encadeamento das evidências e distingue exegese de comentário devocional.
+
+O módulo de línguas originais mantém STEPBible Data / Tyndale House (CC BY 4.0), revisão e códigos documentados em `MORPHOLOGY.md`. O Instrutor deve citar fontes verificáveis para afirmações lexicais, morfológicas, sintáticas e históricas, informar limites do corpus e nunca deduzir morfologia ou sentido contextual apenas do número Strong. Aspecto e funções sintáticas não anotados devem ser identificados como inferências, não como dados do corpus.
+
+Implementação nesta branch: botão de exegese na barra do leitor e no dock de seleção; envio de contexto de capítulo ao endpoint já existente `/api/instrutor`; prompt acadêmico dedicado; limites e testes para `contextText`; documentação do fluxo. A consulta reutiliza autenticação e provedor Gemini/OpenAI já configurados, sem expor chaves no cliente. A publicação depende da integração da branch e da implantação do serviço de IA existente.
