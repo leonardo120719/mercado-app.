@@ -1,6 +1,6 @@
 /* Púlpito Bible — offline app shell, shared by web and Android PWA */
 "use strict";
-const CACHE_NAME = "pulpito-bible-shell-v86-academic-exegesis";
+const CACHE_NAME = "pulpito-bible-shell-v87-verse-exegesis-button";
 const APP_SHELL = [
   "/scripture-references.js?v=20261130-reference-routing",
   "/reference-review.js?v=20261130-reference-routing",
@@ -15,7 +15,7 @@ const APP_SHELL = [
   "/styles.css?v=20261122-comment-marks",
   "/window-ui.js?v=20261130-reference-routing",
   "/split-study.js?v=20261122-comment-marks",
-  "/app.js?v=20261203-academic-exegesis",
+  "/app.js?v=20261203-verse-exegesis-button",
   "/pulpito-manifest.webmanifest"
 ];
 const CDN_HOSTS = new Set([
