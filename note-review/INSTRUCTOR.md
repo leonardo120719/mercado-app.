@@ -15,3 +15,12 @@ Limites compartilhados: duas consultas simultâneas e 12 solicitações por minu
 Testes: `node --test note-review/server.test.mjs note-review/instructor.test.mjs`.
 
 Para um teste real do servidor sem revelar credenciais, defina temporariamente `INSTRUCTOR_SELF_TEST=1` no Render e faça deploy. O processo analisa uma pergunta sintética sobre João 3:16 e registra somente `INSTRUCTOR_SELF_TEST` com o resultado, a presença de fontes e a quantidade de fontes. Remova a variável após o teste para evitar novas consultas em outros deploys.
+
+
+## Exegese acadêmica por versículo — solicitação manual
+
+Na leitura, os botões **Exegese** e **Instrutor** são ações separadas. Exegese só é iniciada quando a pessoa toca explicitamente em **Exegese**; não roda ao trocar capítulo, tradução ou versículo. O botão abre o Instrutor com um pedido acadêmico estruturado, mantendo o fluxo de autorização e provedor existente. A requisição inclui o texto selecionado e, quando disponível, o capítulo completo (limite de 12.000 caracteres) para verificar o parágrafo e a unidade literária. A resposta deve distinguir observação textual, dado de fonte, inferência e aplicação; demonstrar a cadeia de evidências; e não confundir exegese com comentário devocional.
+
+Os dados de grego/hebraico e morfologia já existentes no módulo STEPBible permanecem a fonte local identificável. O Instrutor deve citar fonte e revisão para afirmações linguísticas quando disponíveis, não inferir morfologia pelo Strong e declarar quando aspecto, sintaxe ou alinhamento não estiverem anotados. Dados do corpus e interpretações da IA são apresentados como categorias diferentes. O capítulo fornecido é contexto auxiliar, não substitui a delimitação do parágrafo pelo gênero e argumento do livro.
+
+A funcionalidade reutiliza o serviço `/api/instrutor`, a autorização de dispositivo e os provedores Gemini/OpenAI já configurados. Não requer chave de IA no site ou APK. A disponibilidade depende da configuração e cota do provedor no Render.
