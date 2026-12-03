@@ -1856,7 +1856,7 @@ function onPointerMove(e){
 function onPointerEnd(e){if(press&&e.pointerId===press.pointerId)stopPress();}
 function onContextMenu(e){
  var verse=verseElement(e.target);
- if(!verse||indicatorElement(e.target)||e.target.closest("[data-bible-note],input[data-pb-verse-check]"))return;
+ if(!verse||indicatorElement(e.target)||e.target.closest("[data-bible-note],input[data-pb-verse-check],[data-pb-exegesis-verse]"))return;
  e.preventDefault();
  if(Date.now()-(window.__pbLongPressAt||0)<1200)return;
  stopPress();holdHandledUntil=Date.now()+900;
@@ -1877,7 +1877,7 @@ function onClick(e){
  }
  /* Clique no texto sempre bloqueado; seleção adicional somente pelas caixas. */
  var tappedVerse=verseElement(e.target);
- if(tappedVerse&&!e.target.closest(".pb-linked-word, .strong-word, [data-strong], [data-bible-note]")){e.preventDefault();e.stopImmediatePropagation();return;}
+ if(tappedVerse&&!e.target.closest(".pb-linked-word, .strong-word, [data-strong], [data-bible-note], [data-pb-exegesis-verse]")){e.preventDefault();e.stopImmediatePropagation();return;}
 }
 function onDoubleClick(e){
  var badge=indicatorElement(e.target);
