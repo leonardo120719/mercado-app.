@@ -64,7 +64,7 @@ window.PB_BUILD_ID = "pb-20261114-central-comandos";
 document.addEventListener("click",function(e){
  var target=e.target;
  if(!target||!target.closest||!target.closest("#chapter-body .verse-line"))return;
- if(target.closest("input[data-pb-verse-check], .pb-linked-word, .strong-word, [data-strong], [data-comment-indicator]"))return;
+ if(target.closest("input[data-pb-verse-check], .pb-linked-word, .strong-word, [data-strong], [data-comment-indicator], [data-pb-exegesis-verse]"))return;
  e.preventDefault();
  e.stopImmediatePropagation();
 },true);
@@ -1473,7 +1473,7 @@ function init(opts){
   cancelPbHold();
   pbTouchStart={x:t.clientX,y:t.clientY,at:Date.now(),target:e.target,held:false};
   var verse=e.target.closest("#chapter-body .verse-line");
-  if(verse&&!e.target.closest("input[data-pb-verse-check], #chapter-body .verse-num, #chapter-body [data-comment-indicator]"))pbHoldTimer=setTimeout(function(){if(!pbTouchStart)return;pbTouchStart.held=true;pbTouchTap=null;window.__pbLongPressAt=Date.now();window.__pbMultiSelectMode=true;if(window.PBVerseComments)window.PBVerseComments.selectLongVerse(Number(verse.dataset.verse));},560);
+  if(verse&&!e.target.closest("input[data-pb-verse-check], #chapter-body .verse-num, #chapter-body [data-comment-indicator], [data-pb-exegesis-verse]"))pbHoldTimer=setTimeout(function(){if(!pbTouchStart)return;pbTouchStart.held=true;pbTouchTap=null;window.__pbLongPressAt=Date.now();window.__pbMultiSelectMode=true;if(window.PBVerseComments)window.PBVerseComments.selectLongVerse(Number(verse.dataset.verse));},560);
  },{capture:true,passive:false});
  document.addEventListener("touchmove",function(e){
   if(!pbTouchStart||!e.touches.length)return;
@@ -1492,7 +1492,7 @@ function init(opts){
   /* Android/iOS: a seleção múltipla não depende do evento click,
      que pode ser suprimido por gestos nativos ou pelo leitor. */
   var verse=target.closest("#chapter-body .verse-line");
-  if(target.closest("input[data-pb-verse-check]"))return;
+  if(target.closest("input[data-pb-verse-check], [data-pb-exegesis-verse]"))return;
   if(target.closest("#chapter-body .verse-num, #chapter-body .strong-badge, #chapter-body button[data-strong]"))return;
   /* Toque curto nunca altera seleção; apenas caixas de seleção podem fazê-lo. */
   if(verse&&!target.closest(".verse-num, [data-comment-indicator], .strong-badge, .strong-word, .pb-linked-word, [data-strong]")){pbTouchTap=null;return;}
@@ -2456,7 +2456,7 @@ function renderReaderContent(){
   var r=activeBook.name+" "+state.chapter+":"+v.number;
   var linked=linkedPassage&&state.book===linkedPassage.book&&state.chapter===linkedPassage.chapter&&v.number>=linkedPassage.verse&&v.number<=linkedPassage.endVerse;
   var vid=verseGlobalId(v.number),color=TS.COLORS[TS.getState().highlights[vid]]||"";
-  return '<span class="verse-line'+(linked?" pb-reference-target":"")+(TS.getState().currentVerseSelection.includes(vid)?" selected":"")+(state.bookmarks.includes(r)?" marked":"")+(color?" highlighted":"")+'" data-usfm="'+esc(vid)+'" style="'+(color?"--verse-mark:"+color:"")+'" data-verse="'+v.number+'" role="button" tabindex="0" title="Pressione e segure para selecionar versículo '+v.number+'"><sup class="verse-num">'+v.number+'</sup>'+window.PBConnections.wrapHtml((state.version.startsWith("local:")?window.PBModules.renderVerse(v.text,state.book,state.showStrong):annotateVerse(v.text,v.number)))+'</span>';
+  return '<span class="verse-line'+(linked?" pb-reference-target":"")+(TS.getState().currentVerseSelection.includes(vid)?" selected":"")+(state.bookmarks.includes(r)?" marked":"")+(color?" highlighted":"")+'" data-usfm="'+esc(vid)+'" style="'+(color?"--verse-mark:"+color:"")+'" data-verse="'+v.number+'" role="button" tabindex="0" title="Pressione e segure para selecionar versículo '+v.number+'"><sup class="verse-num">'+v.number+'</sup><button type="button" class="pb-verse-exegesis" data-pb-exegesis-verse="'+v.number+'" aria-label="Fazer exegese de '+esc(activeBook.name)+' '+state.chapter+':'+v.number+'" title="Exegese deste versículo" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:25px;height:25px;margin:0 5px 0 3px;padding:0;border:1.5px solid #777;border-radius:7px;background:transparent;color:inherit;font:600 18px/1 system-ui;cursor:pointer">⋮</button>'+window.PBConnections.wrapHtml((state.version.startsWith("local:")?window.PBModules.renderVerse(v.text,state.book,state.showStrong):annotateVerse(v.text,v.number)))+'</span>';
  }).join(state.readerMode==="verses"?"":" ");
  holder.innerHTML='<div class="verse-list '+(state.readerMode==="verses"?"segmented":"")+'">'+rows+'</div><div class="credit">'+esc(latestChapter.copyright||"Texto disponibilizado pela API Midvash; consulte os termos da tradução.")+'</div>';
  var el=document.getElementById("selected-reference");if(el)el.textContent=ref();
@@ -4158,6 +4158,19 @@ function pbOpenInstructorSelection(){
  var form=document.getElementById("pb-instructor-ai");
  if(form){form.elements.question.value=pbInstructorPrompts[0][1];if(noteReviewConnection().accessCode)form.requestSubmit();else noteReviewSettings();}
 }
+function pbOpenExegesisVerse(number){
+ var n=Number(number);if(!Number.isInteger(n)||n<1||!latestChapter)return;
+ var verse=latestChapter.verses.find(function(v){return Number(v.number)===n;});if(!verse)return;
+ state.selectedVerse=n;
+ pbInstructorSelection={book:state.book,chapter:state.chapter,numbers:[n],version:state.version,reference:pbInstructorReference(activeBook.name,state.chapter,[n]),text:activeBook.name+" "+state.chapter+":"+n+" — "+String(verse.text||"").replace(/<[^>]*>/g,"")};
+ page("instrutor");
+ var form=document.getElementById("pb-instructor-ai");
+ if(form){form.elements.question.value=pbInstructorPrompts[6][1];if(noteReviewConnection().accessCode)form.requestSubmit();else noteReviewSettings();}
+}
+document.addEventListener("click",function(event){
+ var button=event.target.closest&&event.target.closest("[data-pb-exegesis-verse]");if(!button)return;
+ event.preventDefault();event.stopImmediatePropagation();pbOpenExegesisVerse(button.dataset.pbExegesisVerse);
+},true);
 function pbOpenExegesisSelection(){
  var numbers=selectionNumbers();if(!numbers.length)numbers=[state.selectedVerse||1];
  pbInstructorSelection={book:state.book,chapter:state.chapter,numbers:numbers,version:state.version,reference:pbInstructorReference(activeBook.name,state.chapter,numbers),text:selectedVerseText()};
