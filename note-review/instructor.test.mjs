@@ -8,6 +8,8 @@ test('requires passage, bounds history and treats supplied notes as data',()=>{
  assert.throws(()=>normalizeStudy({reference:''}),/passagem/);
  const result=normalizeStudy({reference:'João 3:16',history:[{role:'system',text:'bad'},...Array.from({length:7},()=>({role:'user',text:'x'.repeat(3000)}))],sermon:{excerpt:'y'.repeat(5000)}});
  assert.equal(result.history.length,6);assert.equal(result.history[0].text.length,1800);assert.equal(result.sermon.excerpt.length,4000);
+ const contextual=normalizeStudy({reference:'João 1:1',contextText:'João 1:1–18'});assert.equal(contextual.contextText,'João 1:1–18');
+ assert.equal(normalizeStudy({reference:'João 1:1',contextText:'x'.repeat(13000)}).contextText.length,12000);
 });
 test('uses server key and Google Search, preserving prose and trusted metadata separately',async()=>{
  let request;
