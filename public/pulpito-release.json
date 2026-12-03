@@ -1,7 +1,7 @@
 {
-  "source_sha": "c2a15ae41804f44c989d18a79987c24e6ba0a2f4",
-  "version_code": 192,
-  "version_name": "1.0.192",
+  "source_sha": "2ce0684787ad01aa7051522d961ba78030bd2185",
+  "version_code": 193,
+  "version_name": "1.0.193",
   "apk_url": "https://pulpito-bible.onrender.com/downloads/pulpito-bible.apk",
-  "sha256": "a18056e96ed0909fc3b240fc621f735473720111be70d5623c3ac6ce6d1d7647"
+  "sha256": "445e878aadfb9b656e0c1f0e80906e190914694b0f72a7900eb45158704f3cff"
 }
