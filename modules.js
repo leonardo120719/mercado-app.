@@ -168,7 +168,7 @@ function streamedCommentaryRows(row){
  var list=[];
  for(var ch=first;ch<=last;ch++)list.push({
   book:book,chapter:ch,fromChapter:first,toChapter:last,fromVerse:fv,toVerse:lv,
-  marker:String(row.marker||"").slice(0,200),text:content
+  marker:String(row.marker||"").slice(0,200),author:String(row.author||row.commentator||"").slice(0,180),work:String(row.work||row.title||"").slice(0,240),reference:String(row.reference||row.page||row.section||"").slice(0,180),text:content
  });
  return list;
 }
