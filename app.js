@@ -945,11 +945,11 @@ async function importFiles(files){
 async function removeModule(id){
  var m=modules.find(function(m){return m.id===id;});if(!m)return;
  if(!confirm("Excluir o módulo '"+m.name+"' deste navegador? Suas notas pessoais não serão apagadas."))return;
- var db=await dbOpen();var ckeys=await relatedKeys("chapters",id),nkeys=await relatedKeys("commentaries",id),dkeys=await relatedKeys("lexicon",id);
- var tx=db.transaction(["modules","chapters","commentaries","lexicon","ebooks"],"readwrite");
- var done=new Promise(function(resolve,reject){tx.oncomplete=resolve;tx.onerror=function(){reject(tx.error);};});
+ var db=await dbOpen();var ckeys=await relatedKeys("chapters",id),nkeys=await relatedKeys("commentaries",id),dkeys=await relatedKeys("lexicon",id),ekeys=await relatedKeys("commentaryEntries",id);
+ var tx=db.transaction(["modules","chapters","commentaries","lexicon","commentaryEntries","ebooks"],"readwrite");
+ var done=new Promise(function(resolve,reject){tx.oncomplete=resolve;tx.onerror=function(){reject(tx.error);};tx.onabort=function(){reject(tx.error||Error("A remoção foi interrompida."));};});
  tx.objectStore("modules").delete(id);if(m.ebook)tx.objectStore("ebooks").delete(id+"/book");ckeys.forEach(function(key){tx.objectStore("chapters").delete(key);});
- nkeys.forEach(function(key){tx.objectStore("commentaries").delete(key);});dkeys.forEach(function(key){tx.objectStore("lexicon").delete(key);});
+ nkeys.forEach(function(key){tx.objectStore("commentaries").delete(key);});dkeys.forEach(function(key){tx.objectStore("lexicon").delete(key);});ekeys.forEach(function(key){tx.objectStore("commentaryEntries").delete(key);});
  await done;await loadCatalog();onUpdated();notify("Módulo removido.");renderPage();
 }
 /* Proteção dos módulos: exportação/restauração explícita, sem apagar dados existentes. */
@@ -2014,7 +2014,7 @@ function openEbookModule(id,section){
  if(state.page!=="leitura")page("leitura");
  window.PBReaderMultiWindow.openTool("ebook",{moduleId:id,ebookSection:section});
 }
-window.PBModules.init({notify:notify,onOpenEbook:openEbookModule,parseEbookReference:parseLinkedReference,onUpdated:function(select){if(select){state.version=select;state.selectedVerse=0;state.page="leitura";}else if(state.version.startsWith("local:")&&!window.PBModules.getModuleByVersion(state.version)){state.version="alm1911";}persist();render();}}).then(function(){if(state.page==="modulos"||state.page==="leitura")render();}).catch(function(err){console.warn("Biblioteca externa indisponível:",err);});
+window.PBModules.init({notify:notify,onOpenEbook:openEbookModule,parseEbookReference:parseLinkedReference,onUpdated:function(select){if(select){state.version=select;state.selectedVerse=0;state.page="leitura";}else if(state.version.startsWith("local:")&&!window.PBModules.getModuleByVersion(state.version)){state.version="alm1911";}persist();render();}}).then(function(){if(state.page==="modulos"||state.page==="leitura")render();}).catch(function(err){console.warn("Biblioteca externa indisponível:",err);notify("Não foi possível abrir a biblioteca de módulos: "+(err&&err.message||"erro de armazenamento")+". Os dados locais não foram apagados.");var status=document.getElementById("module-status");if(status)status.textContent="Falha ao abrir o armazenamento local. Os módulos não foram apagados. Feche e reabra o aplicativo; se persistir, faça a recuperação por backup antes de reinstalar.";});
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){notify("Não foi possível salvar no navegador");}}
 if(window.PBCommentMarks)window.PBCommentMarks.init({
