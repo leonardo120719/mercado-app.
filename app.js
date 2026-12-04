@@ -340,7 +340,7 @@ async function getCommentaries(book,chapter,verse,moduleId){
   var results=[];
   function accept(e){if(!hasCommentaryText(e)||!commentaryCovers(e,chap,verse))return false;
    if(markedTarget&&!window.PBCommentMarks.matchesSource(Object.assign({},e,{text:repairModuleText(e.text,m)}),{book:book,chapter:chap,verse:verse},m,markedTarget))return false;
-   results.push({moduleId:m.id,moduleName:m.name,text:repairModuleText(e.text,m),marker:e.marker,fromChapter:e.fromChapter,fromVerse:e.fromVerse,toChapter:e.toChapter,toVerse:e.toVerse});
+   results.push({moduleId:m.id,moduleName:m.name,text:repairModuleText(e.text,m),marker:e.marker,fromChapter:e.fromChapter,fromVerse:e.fromVerse,toChapter:e.toChapter,toVerse:e.toVerse,area:e.area||"",author:e.author||"",work:e.work||m.name});
    return true;
   }
   if(m.storage==="entries-v1"){
