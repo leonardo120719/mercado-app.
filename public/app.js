@@ -835,15 +835,12 @@ async function parseZip(file){
   var outerName=String(file.name||"").toLowerCase();
   if((/exegesis|exegese/.test(outerName))&&(!kind||kind==="commentary"))kind="exegesis";
   var jsonFiles=entries.filter(function(e){return /\.json$/i.test(e.name)&&e!==manifest&&!/(?:^|\/)(?:module|manifest)\.json$/i.test(e.name);});
-  var body=null;
-  var preferred=kind==="exegesis"?/(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i.test.bind(/(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i):
-    kind==="commentary"?/(?:^|\/)(?:commentaries|comments|commentary|data)\.json$/i:
-    kind==="dictionary"?/(?:^|\/)(?:dictionary|entries|data)\.json$/i:
-    kind==="bible"?/(?:^|\/)(?:verses|bible|data)\.json$/i:/^$/;
-  if(kind==="exegesis")body=jsonFiles.find(function(e){return /(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i.test(e.name);});
-  else if(kind==="commentary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:commentaries|comments|commentary|data)\.json$/i.test(e.name);});
-  else if(kind==="dictionary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:dictionary|entries|data)\.json$/i.test(e.name);});
-  else if(kind==="bible")body=jsonFiles.find(function(e){return /(?:^|\/)(?:verses|bible|data)\.json$/i.test(e.name);});
+  var declaredData=String(meta.data_file||meta.dataFile||meta.content_file||meta.contentFile||meta.entries_file||meta.entriesFile||"").replace(/^\.\//,"");
+  var body=declaredData?jsonFiles.find(function(e){return e.name===declaredData||e.name.endsWith("/"+declaredData);}):null;
+  if(!body&&kind==="exegesis")body=jsonFiles.find(function(e){return /(?:^|\/)(?:exegesis|exegese|sources|entries|data|verses)\.json$/i.test(e.name);});
+  else if(!body&&kind==="commentary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:commentaries|comments|commentary|data)\.json$/i.test(e.name);});
+  else if(!body&&kind==="dictionary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:dictionary|entries|data)\.json$/i.test(e.name);});
+  else if(!body&&kind==="bible")body=jsonFiles.find(function(e){return /(?:^|\/)(?:verses|bible|data)\.json$/i.test(e.name);});
   body=body||jsonFiles[0];
   if(!body)throw Error("O ZIP contém o manifesto, mas não possui arquivo JSON com os dados. Arquivos encontrados: "+entries.slice(0,15).map(function(e){return e.name;}).join(", ")+".");
   var parsedData;
