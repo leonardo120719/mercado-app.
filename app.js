@@ -708,14 +708,27 @@ async function parseSQLite(buffer,filename){
  }finally{if(db)db.close();}
 }
 function normalizeExegesis(rows,meta){
- var entries=rows.map(function(r,i){var book=ensureBook(r.book||r.book_slug||r.book_number)||"",chapter=Number(r.chapter||0),verse=Number(r.verse||0),content=simplifyText(r.content??r.text??r.definition??"");var keywords=[r.topic,r.word,r.strong].concat(Array.isArray(r.keywords)?r.keywords:String(r.keywords||"").split(/[;,]/)).filter(Boolean).map(String);return {topic:String(i),book:book,fromChapter:chapter,toChapter:Number(r.chapter_to||chapter),fromVerse:verse,toVerse:Number(r.verse_to||0),keywords:keywords,area:String(r.area||meta.area||"Fontes exegéticas"),author:String(r.author||meta.author||""),work:String(r.work||meta.name||meta.title||""),reference:String(r.reference||r.page||""),content:content};}).filter(function(e){return e.content&&(e.book||e.keywords.length);});
+ var entries=[];rows.forEach(function(r,i){var ref=String(r.reference||r.passage||"");var resolved=null;if(!r.book&&window.PBScriptureRefs&&ref){try{resolved=window.PBScriptureRefs.find(ref)[0]||null;}catch(e){}}var book=ensureBook(r.book||r.book_slug||r.book_number)||(resolved&&resolved.book)||"",chapter=Number(r.chapter||r.chapter_number||resolved&&resolved.chapter||0),verse=Number(r.verse||r.verse_number||resolved&&resolved.verse||0),content=simplifyText(r.content??r.text??r.definition??"");var keywords=[r.topic,r.word,r.strong,r.subject,r.title].concat(Array.isArray(r.keywords)?r.keywords:String(r.keywords||"").split(/[;,|]/)).filter(Boolean).map(String);var entry={topic:String(i),book:book,fromChapter:chapter,toChapter:Number(r.chapter_to||chapter),fromVerse:verse,toVerse:Number(r.verse_to||0),keywords:keywords,area:String(r.area||r.category||meta.area||"Fontes exegéticas"),author:String(r.author||meta.author||""),work:String(r.work||meta.name||meta.title||""),reference:ref||String(r.page||r.section||""),content:content};if(entry.content&&(entry.book||entry.keywords.length))entries.push(entry);});
  if(!entries.length)throw Error("Informe referências bíblicas ou palavras-chave nas fontes exegéticas.");return {groups:entries,count:entries.length};
 }
 async function getExegesisSources(book,chapter,verse,text){
  await loadCatalog();var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";});
  function norm(x){return String(x||"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();}
  var hay=" "+norm(text).replace(/[^\p{L}\p{N}]+/gu," ")+" ";
- return (await Promise.all(active.map(async function(m){var rows=await request(db.transaction("lexicon","readonly").objectStore("lexicon").index("moduleId").getAll(IDBKeyRange.only(m.id)));return rows.filter(function(e){return (e.book===book&&commentaryCovers(e,chapter,verse))||(!e.book&&(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");}));}).map(function(e){return Object.assign({},e,{moduleName:m.name});});}))).flat();
+ var exegesis=(await Promise.all(active.map(async function(m){
+  var rows=await request(db.transaction("lexicon","readonly").objectStore("lexicon").index("moduleId").getAll(IDBKeyRange.only(m.id)));
+  return rows.filter(function(e){
+   var sameBook=e.book===book&&(!Number(e.fromChapter)||commentaryCovers(e,chapter,verse));
+   var keywordMatch=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
+   return sameBook||keywordMatch;
+  }).map(function(e){return Object.assign({},e,{moduleName:m.name,sourceType:"exegesis",area:e.area||"Fonte exegética",content:e.content||e.text||""});});
+ }))).flat();
+ /* A exegese também consulta os comentários bíblicos instalados, inclusive
+    pacotes MyBible armazenados por capítulo e comentários importados em JSON. */
+ var commentaries=await getCommentaries(book,chapter,verse);
+ commentaries=commentaries.map(function(e){return {moduleId:e.moduleId,moduleName:e.moduleName,sourceType:"commentary",area:"Comentário bíblico",author:"",work:e.moduleName,reference:e.marker||"",content:e.text||""};});
+ var seen=new Set();
+ return exegesis.concat(commentaries).filter(function(e){var key=[e.moduleId,e.sourceType,e.reference,e.content].join("|");if(seen.has(key))return false;seen.add(key);return true;}).slice(0,250);
 }
 function pickJson(json,filename){
  var meta=json.module||json.metadata||json;
@@ -723,7 +736,8 @@ function pickJson(json,filename){
  var bible=Array.isArray(json.verses)?json.verses:Array.isArray(json.data)?json.data:null;
  var comments=Array.isArray(json.commentaries)?json.commentaries:Array.isArray(json.comments)?json.comments:null;
  var dictionary=Array.isArray(json.dictionary)?json.dictionary:Array.isArray(json.entries)?json.entries:null;
- if(!kind)kind=bible?"bible":comments?"commentary":dictionary?"dictionary":"";
+ var exegesis=Array.isArray(json.exegesis)?json.exegesis:Array.isArray(json.sources)?json.sources:null;
+ if(!kind)kind=bible?"bible":comments?"commentary":exegesis?"exegesis":dictionary?"dictionary":"";
  if(kind==="comments")kind="commentary";
  var rows=kind==="exegesis"?(json.exegesis||json.sources||json.entries):kind==="bible"?bible:kind==="commentary"?comments:dictionary;
  if(!Array.isArray(rows))throw Error("O JSON não contém versículos, comentários ou verbetes.");
@@ -1049,7 +1063,7 @@ function getUiMarkup(){
  '<div class="grid-2"><section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Instalar arquivos</h2><span class="chip greenish">Local • sem envio para servidor</span></div>'+
  '<label class="module-upload"><span class="module-upload-icon">⇧</span><strong>Escolher ZIP, SQLite3, BBM, JSON, EPUB ou MOBI</strong><span>Importe módulos MyBible, Púlpito Bible ou livros digitais.</span><input id="module-file" type="file" multiple accept=".zip,.sqlite3,.sqlite,.db,.bbm,.json,.epub,.mobi,application/epub+zip,application/x-mobipocket-ebook,application/octet-stream"></label>'+
  '<label class="module-rights"><input id="module-rights" type="checkbox"> <span>Declaro que tenho permissão de utilizar os arquivos e que não vou redistribuir conteúdo protegido sem autorização.</span></label>'+
- '<label class="label" for="module-ebook-kind">Instalar EPUB ou MOBI como</label><select class="field" id="module-ebook-kind"><option value="auto">Reconhecer referências e conectar à Bíblia</option><option value="ebook">Somente livro</option><option value="commentary">Livro e comentário bíblico (revisar vínculos)</option></select><p class="feature-note">Escolha o tipo antes de selecionar os arquivos. O reconhecimento combina nomes completos, abreviações, intervalos, listas, títulos e contexto de capítulo. Confira as associações antes de instalar e informe uma passagem principal para partes sem referência. Citações de apoio são identificadas como citações. EPUB e MOBI de até 32 MB sem DRM são importados para leitura de texto.</p>'+
+ '<label class="label" for="module-ebook-kind">Instalar EPUB ou MOBI como</label><select class="field" id="module-ebook-kind"><option value="auto">Reconhecer referências e conectar à Bíblia</option><option value="ebook">Somente livro</option><option value="commentary">Livro e comentário bíblico (revisar vínculos)</option><option value="exegesis">Fonte para exegese (indexar capítulos e assuntos)</option></select><p class="feature-note">Escolha o tipo antes de selecionar os arquivos. O reconhecimento combina nomes completos, abreviações, intervalos, listas, títulos e contexto de capítulo. Confira as associações antes de instalar e informe uma passagem principal para partes sem referência. Citações de apoio são identificadas como citações. EPUB e MOBI de até 32 MB sem DRM são importados para leitura de texto.</p>'+
  '<p class="feature-note">Aceita ZIP contendo *.SQLite3, arquivos SQLite3 avulsos e ZIP/JSON estruturado para Púlpito Bible. Para o Champlin: ZIP de ~38 MB contendo SQLite3 de 124 MB, agora aceito. Módulos grandes são instalados por capítulo e podem exigir espaço e memória do aparelho. Limite: 70 MB por ZIP e 160 MB por SQLite3.</p>'+
  '<div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0"><button class="btn primary" id="module-backup" type="button">↓ Fazer backup dos módulos</button><label class="btn" style="cursor:pointer">↑ Restaurar backup<input id="module-restore" type="file" accept=".json,application/json,text/plain,application/octet-stream" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><p class="feature-note">Salve o backup nos arquivos do celular. Para restaurar, toque em Restaurar backup e procure o arquivo JSON em Downloads, Arquivos ou outra pasta do aparelho.</p><button class="btn" id="module-sample" type="button">↓ Baixar pacote de exemplo</button><p id="module-status" class="module-status" role="status" aria-live="polite">'+clean(lastStatus)+'</p></section>'+
  '<section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Meus módulos instalados</h2><span class="chip goldish">'+modules.length+' módulo(s)</span></div>'+
@@ -4094,10 +4108,10 @@ var pbInstructorSelection=null;
 async function pbInstructorOpenExegesisSources(){
  var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
  var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(92vw,850px);max-height:85vh;overflow:auto;padding:20px";
- dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Consulta local aos módulos de exegese</p><div class="pb-local-sources">Consultando…</div>';
+ dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Consulta local aos módulos de exegese e comentários instalados</p><div class="pb-local-sources">Consultando…</div>';
  document.body.appendChild(dialog);dialog.querySelector("button").onclick=function(){dialog.close();};dialog.addEventListener("close",function(){dialog.remove();});dialog.showModal();
  var list=dialog.querySelector(".pb-local-sources");
- try{await PBModules.ready();var rows=(await Promise.all(selection.numbers.map(function(n){return PBModules.getExegesisSources(selection.book,selection.chapter,n,selection.text);}))).flat();var seen=new Set();rows=rows.filter(function(r){var k=JSON.stringify(r);if(seen.has(k))return false;seen.add(k);return true;});list.innerHTML=rows.length?rows.map(function(r){return '<article class="module-comment"><strong>'+esc(r.area||"Fonte exegética")+" — "+esc(r.moduleName)+'</strong><p>'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+'</p><p style="white-space:pre-wrap">'+esc(r.content)+'</p></article>';}).join(""):'<p>Nenhuma fonte encontrada nos módulos de exegese instalados.</p>';}catch(e){list.textContent="Erro na consulta local: "+e.message;}
+ try{await PBModules.ready();var rows=(await Promise.all(selection.numbers.map(function(n){return PBModules.getExegesisSources(selection.book,selection.chapter,n,selection.text);}))).flat();var seen=new Set();rows=rows.filter(function(r){var k=JSON.stringify(r);if(seen.has(k))return false;seen.add(k);return true;});list.innerHTML=rows.length?rows.map(function(r){return '<article class="module-comment"><strong>'+esc(r.area||(r.sourceType==="commentary"?"Comentário bíblico":"Fonte exegética"))+" — "+esc(r.moduleName)+'</strong><p>'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+'</p><p style="white-space:pre-wrap">'+esc(r.content)+'</p></article>';}).join(""):'<p>Nenhuma fonte encontrada nos módulos de exegese instalados.</p>';}catch(e){list.textContent="Erro na consulta local: "+e.message;}
 }
 var pbInstructorChat={key:"",turns:[],pending:false,error:"",controller:null};
 var pbInstructorPrompts=[
