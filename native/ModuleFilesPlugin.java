@@ -144,7 +144,13 @@ public class ModuleFilesPlugin extends Plugin {
     }
 
     private String sanitizeName(String name) {
-        String value = name == null ? "modulo-recebido.bin" : name.replaceAll("[\\\\/:*?\\"<>|\\\\p{Cntrl}]", "_").trim();
+        String raw = name == null ? "modulo-recebido.bin" : name;
+        StringBuilder cleaned = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            cleaned.append((ch < 32 || ch == 127 || "\\/:*?\"<>|".indexOf(ch) >= 0) ? '_' : ch);
+        }
+        String value = cleaned.toString().trim();
         if (value.isEmpty()) value = "modulo-recebido.bin";
         return value.length() > 180 ? value.substring(value.length() - 180) : value;
     }
