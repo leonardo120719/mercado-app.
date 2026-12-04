@@ -1,10 +1,17 @@
 "use strict";
-const CACHE_NAME="pulpito-bible-pwa-v1";
+const CACHE_NAME="pulpito-bible-pwa-v2";
 const CORE_ASSETS=[
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/scripture-references.js",
+  "/reference-review.js",
+  "/ebook-modules.js",
+  "/commentary-marks.js",
+  "/window-ui.js",
+  "/split-study.js",
+  "/morphology.js",
   "/pulpito-manifest.webmanifest",
   "/pulpito-icon-192.png",
   "/pulpito-icon-512.png"
