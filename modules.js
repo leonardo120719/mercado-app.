@@ -128,7 +128,18 @@ function normalizeDictionary(rows){
  if(!entries.size)throw Error("A tabela dictionary não contém verbetes válidos.");
  return {groups:Array.from(entries.values()),count:entries.size};
 }
-async function getExegesisSources(book,chapter,verse){\n var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),found=[];\n await Promise.all(active.map(async function(m){await forEachIndexedCommentary(db,m.id,book,Number(chapter),function(e){if(!commentaryCovers(e,chapter,verse))return false;found.push({moduleId:m.id,moduleName:m.name,author:e.author||m.name,work:e.work||m.name,reference:e.reference||e.marker||"",content:e.content||e.text||""});return true;},60);}));\n return found.slice(0,300);\n}\nasync function getDictionaryEntry(term,moduleId){
+async function getExegesisSources(book,chapter,verse){
+ var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),found=[];
+ await Promise.all(active.map(async function(m){
+  await forEachIndexedCommentary(db,m.id,book,Number(chapter),function(e){
+   if(!commentaryCovers(e,chapter,verse))return false;
+   found.push({moduleId:m.id,moduleName:m.name,author:e.author||m.name,work:e.work||m.name,reference:e.reference||e.marker||"",content:e.content||e.text||""});
+   return true;
+  },100);
+ }));
+ return found.slice(0,300);
+}
+async function getDictionaryEntry(term,moduleId){
  var topic=dictTopic(term);if(!topic)return [];
  var db=await dbOpen(),selected=modules.filter(function(m){return m.type==="dictionary"&&(!moduleId||m.id===moduleId);});
  var entries=await Promise.all(selected.map(async function(m){
