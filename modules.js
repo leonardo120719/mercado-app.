@@ -128,7 +128,7 @@ function normalizeDictionary(rows){
  if(!entries.size)throw Error("A tabela dictionary não contém verbetes válidos.");
  return {groups:Array.from(entries.values()),count:entries.size};
 }
-async function getDictionaryEntry(term,moduleId){
+async function getExegesisSources(book,chapter,verse){\n var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),found=[];\n await Promise.all(active.map(async function(m){await forEachIndexedCommentary(db,m.id,book,Number(chapter),function(e){if(!commentaryCovers(e,chapter,verse))return false;found.push({moduleId:m.id,moduleName:m.name,author:e.author||m.name,work:e.work||m.name,reference:e.reference||e.marker||"",content:e.content||e.text||""});return true;},60);}));\n return found.slice(0,300);\n}\nasync function getDictionaryEntry(term,moduleId){
  var topic=dictTopic(term);if(!topic)return [];
  var db=await dbOpen(),selected=modules.filter(function(m){return m.type==="dictionary"&&(!moduleId||m.id===moduleId);});
  var entries=await Promise.all(selected.map(async function(m){
@@ -274,12 +274,12 @@ function pickJson(json,filename){
  var kind=String(meta.type||json.type||"").toLowerCase();
  var bible=Array.isArray(json.verses)?json.verses:Array.isArray(json.data)?json.data:null;
  var comments=Array.isArray(json.commentaries)?json.commentaries:Array.isArray(json.comments)?json.comments:null;
- var dictionary=Array.isArray(json.dictionary)?json.dictionary:Array.isArray(json.entries)?json.entries:null;
- if(!kind)kind=bible?"bible":comments?"commentary":dictionary?"dictionary":"";
+ var dictionary=Array.isArray(json.dictionary)?json.dictionary:Array.isArray(json.entries)?json.entries:null;\n var exegesis=Array.isArray(json.exegesis)?json.exegesis:Array.isArray(json.sources)?json.sources:null;
+ if(!kind)kind=bible?"bible":comments?"commentary":dictionary?"dictionary":exegesis?"exegesis":"";
  if(kind==="comments")kind="commentary";
- var rows=kind==="bible"?bible:kind==="commentary"?comments:dictionary;
+ var rows=kind==="bible"?bible:kind==="commentary"?comments:kind==="exegesis"?exegesis:dictionary;
  if(!Array.isArray(rows))throw Error("O JSON não contém versículos, comentários ou verbetes.");
- var normalized=kind==="bible"?normalizeBible(rows):kind==="commentary"?normalizeCommentaries(rows):kind==="dictionary"?normalizeDictionary(rows):null;
+ var normalized=kind==="bible"?normalizeBible(rows):(kind==="commentary"||kind==="exegesis")?normalizeCommentaries(rows):kind==="dictionary"?normalizeDictionary(rows):null;
  if(!normalized)throw Error("Tipo de módulo não reconhecido: "+kind);
  return {type:kind,name:meta.name||meta.title||filename,abbreviation:meta.abbreviation||meta.abbr||filename.replace(/\.[^.]+$/,""),language:meta.language||"pt-BR",license:meta.license||"não informada",description:meta.description||"",format:"Púlpito JSON",groups:normalized.groups,count:normalized.count};
 }
@@ -319,7 +319,7 @@ async function parseZip(file){
   if(!body)throw Error("O ZIP tem módulo de descrição, mas não os dados .json.");
   var records=JSON.parse(await body.async("string"));
   if(!Array.isArray(records))throw Error("O arquivo de dados deve conter uma lista JSON.");
-  return [pickJson(Object.assign({},meta,kind==="commentary"?{commentaries:records}:kind==="dictionary"?{dictionary:records}:{verses:records}),file.name)];
+  return [pickJson(Object.assign({},meta,kind==="commentary"?{commentaries:records}:kind==="exegesis"?{exegesis:records}:kind==="dictionary"?{dictionary:records}:{verses:records}),file.name)];
  }
  var first=entries.find(function(e){return /\.json$/i.test(e.name);});
  if(!first)throw Error("ZIP incompatível. Use SQLite3 do MyBible ou pacote ZIP/JSON válido do Púlpito Bible.");
@@ -347,13 +347,13 @@ async function deleteRelated(store,id){
 async function relatedKeys(store,id){var db=await dbOpen();return request(db.transaction(store,"readonly").objectStore(store).index("moduleId").getAllKeys(IDBKeyRange.only(id)));}
 async function saveModule(parsed,filename){
  if(parsed.alreadySaved)return parsed;
- var id="ext-"+filenameSlug(filename)+"-"+(parsed.type==="bible"?"b":parsed.type==="dictionary"?"d":"c");var db=await dbOpen();
+ var id="ext-"+filenameSlug(filename)+"-"+(parsed.type==="bible"?"b":parsed.type==="dictionary"?"d":parsed.type==="exegesis"?"x":"c");var db=await dbOpen();
  var meta={id:id,type:parsed.type,name:String(parsed.name||filename).slice(0,130),abbreviation:String(parsed.abbreviation||"EXT").slice(0,30),language:String(parsed.language||"").slice(0,60),license:String(parsed.license||"não informada").slice(0,400),description:String(parsed.description||"").slice(0,400),format:parsed.format,count:parsed.count,file:filename,installedAt:Date.now()};
- var collection=parsed.type==="bible"?"chapters":parsed.type==="dictionary"?"lexicon":"commentaries";
+ var collection=parsed.type==="bible"?"chapters":parsed.type==="dictionary"?"lexicon":parsed.type==="exegesis"?"commentaryEntries":"commentaries";
  var oldKeys=await relatedKeys(collection,id),tx=db.transaction(["modules",collection],"readwrite");
  var done=new Promise(function(resolve,reject){tx.oncomplete=resolve;tx.onerror=function(){reject(tx.error||Error("Falha ao gravar módulo"));};tx.onabort=function(){reject(tx.error||Error("Importação cancelada"));};});
  var store=tx.objectStore(collection);oldKeys.forEach(function(key){store.delete(key);});
- parsed.groups.forEach(function(group){var key=parsed.type==="dictionary"?id+"/"+group.topic:id+"/"+group.book+(parsed.type==="bible"?"/"+group.chapter:"");store.put(Object.assign({key:key,moduleId:id},group));});
+ parsed.groups.forEach(function(group,gi){if(parsed.type==="exegesis"){var ch=Number(group.fromChapter)||1;var key=id+"/"+group.book+"/"+ch+"/"+gi;store.put({key:key,moduleId:id,book:group.book,chapter:ch,fromChapter:group.fromChapter,toChapter:group.toChapter,fromVerse:group.fromVerse,toVerse:group.toVerse,author:parsed.name,work:parsed.name,reference:group.marker||"",content:group.text});}else{var key=parsed.type==="dictionary"?id+"/"+group.topic:id+"/"+group.book+(parsed.type==="bible"?"/"+group.chapter:"");store.put(Object.assign({key:key,moduleId:id},group));}});
  tx.objectStore("modules").put(meta);
  await done;await loadCatalog();onUpdated();return meta;
 }
@@ -373,11 +373,11 @@ async function importFiles(files){
 async function removeModule(id){
  var m=modules.find(function(m){return m.id===id;});if(!m)return;
  if(!confirm("Excluir o módulo '"+m.name+"' deste navegador? Suas notas pessoais não serão apagadas."))return;
- var db=await dbOpen();var ckeys=await relatedKeys("chapters",id),nkeys=await relatedKeys("commentaries",id),dkeys=await relatedKeys("lexicon",id);
- var tx=db.transaction(["modules","chapters","commentaries","lexicon"],"readwrite");
+ var db=await dbOpen();var ckeys=await relatedKeys("chapters",id),nkeys=await relatedKeys("commentaries",id),dkeys=await relatedKeys("lexicon",id),ekeys=await relatedKeys("commentaryEntries",id);
+ var tx=db.transaction(["modules","chapters","commentaries","lexicon","commentaryEntries"],"readwrite");
  var done=new Promise(function(resolve,reject){tx.oncomplete=resolve;tx.onerror=function(){reject(tx.error);};});
  tx.objectStore("modules").delete(id);ckeys.forEach(function(key){tx.objectStore("chapters").delete(key);});
- nkeys.forEach(function(key){tx.objectStore("commentaries").delete(key);});dkeys.forEach(function(key){tx.objectStore("lexicon").delete(key);});
+ nkeys.forEach(function(key){tx.objectStore("commentaries").delete(key);});dkeys.forEach(function(key){tx.objectStore("lexicon").delete(key);});ekeys.forEach(function(key){tx.objectStore("commentaryEntries").delete(key);});
  await done;await loadCatalog();onUpdated();notify("Módulo removido.");renderPage();
 }
 function getUiMarkup(){
@@ -389,7 +389,7 @@ function getUiMarkup(){
  '<p class="feature-note">Aceita ZIP contendo *.SQLite3, arquivos SQLite3 avulsos e ZIP/JSON estruturado para Púlpito Bible. Para o Champlin: ZIP de ~38 MB contendo SQLite3 de 124 MB, agora aceito. Módulos grandes são instalados por capítulo e podem exigir espaço e memória do aparelho. Limite: 70 MB por ZIP e 160 MB por SQLite3.</p>'+
  '<button class="btn" id="module-sample" type="button">↓ Baixar pacote de exemplo</button><p id="module-status" class="module-status" role="status" aria-live="polite">'+clean(lastStatus)+'</p></section>'+
  '<section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Meus módulos instalados</h2><span class="chip goldish">'+modules.length+' módulo(s)</span></div>'+
- (modules.length?modules.map(function(m){return '<div class="module-installed"><div><span class="chip">'+(m.type==="bible"?"BÍBLIA":m.type==="dictionary"?"DICIONÁRIO":"COMENTÁRIO")+'</span><h3>'+clean(m.name)+'</h3><p class="tiny muted">'+clean(m.abbreviation)+" · "+clean(m.language)+" · "+m.count+' itens</p><p class="tiny muted">'+clean(m.format)+" · "+clean(m.license)+'</p></div><div class="row">'+(m.type==="bible"?'<button class="btn slim" data-module-activate="'+clean(m.id)+'">Ler agora</button>':"")+'<button class="btn slim" data-module-remove="'+clean(m.id)+'">Remover</button></div></div>';}).join(""):'<div class="empty">Nenhum módulo externo instalado ainda.</div>')+'</section></div>'+
+ (modules.length?modules.map(function(m){return '<div class="module-installed"><div><span class="chip">'+(m.type==="bible"?"BÍBLIA":m.type==="dictionary"?"DICIONÁRIO":m.type==="exegesis"?"EXEGESE":"COMENTÁRIO")+'</span><h3>'+clean(m.name)+'</h3><p class="tiny muted">'+clean(m.abbreviation)+" · "+clean(m.language)+" · "+m.count+' itens</p><p class="tiny muted">'+clean(m.format)+" · "+clean(m.license)+'</p></div><div class="row">'+(m.type==="bible"?'<button class="btn slim" data-module-activate="'+clean(m.id)+'">Ler agora</button>':"")+'<button class="btn slim" data-module-remove="'+clean(m.id)+'">Remover</button></div></div>';}).join(""):'<div class="empty">Nenhum módulo externo instalado ainda.</div>')+'</section></div>'+
  '<section class="card card-pad" style="margin-top:18px"><div class="panel-heading"><h2 class="section-heading">Consultar dicionário Strong</h2><span class="chip greenish">Léxicos instalados</span></div><div class="search-bar"><input id="dictionary-query" class="field" placeholder="Ex.: H7563 ou G3306"><button id="dictionary-search" class="btn primary" type="button">Consultar</button></div><div id="dictionary-results" class="feature-note" role="status" aria-live="polite">Após instalar um léxico, consulte aqui ou toque no número Strong dentro da Bíblia.</div></section><section class="card card-pad" style="margin-top:18px"><div class="panel-heading"><h2 class="section-heading">Traduções desejadas</h2><span class="chip">Disponíveis via importação autorizada</span></div>'+
  '<div class="module-catalog">'+requested.map(function(t){var found=modules.find(function(m){return m.type==="bible"&&((m.abbreviation||"").toUpperCase()===t.code||(m.name||"").toLowerCase()===t.name.toLowerCase());});return '<div class="module-catalog-item"><div><strong>'+clean(t.code)+' · '+clean(t.name)+'</strong><p>'+clean(t.holder)+' · '+clean(t.status)+'</p></div><span class="chip '+(found?"greenish":"")+'">'+(found?"Instalado":"Não incluído")+'</span></div>';}).join("")+'</div>'+
  '<p class="feature-note">NVI, NTLH, NAA e ACF não são fornecidas nem baixadas automaticamente pelo aplicativo. A King James de 1611 também exige verificação dos direitos aplicáveis à edição e ao território. A instalação depende de arquivo compatível obtido com autorização.</p></section>'+
@@ -424,5 +424,5 @@ document.addEventListener("click",function(e){
  if(act.dataset.moduleRemove){removeModule(act.dataset.moduleRemove);return;}
  if(act.dataset.moduleActivate){var m=modules.find(function(x){return x.id===act.dataset.moduleActivate;});if(m){onUpdated("local:"+m.id);notify("Tradução "+m.name+" selecionada.");}return;}
 });
-window.PBModules={ready:ready,getInstalled:installed,renderPage:renderPage,bibleOptions:bibleOptions,getChapter:getChapter,getCommentaries:getCommentaries,getCommentaryCoverage:getCommentaryCoverage,getDictionaryEntry:getDictionaryEntry,renderVerse:renderVerse,getModuleByVersion:getModuleByVersion,moduleName:moduleName,init:function(config){notify=config.notify||notify;onUpdated=config.onUpdated||onUpdated;return ready();}};
+window.PBModules={ready:ready,getInstalled:installed,renderPage:renderPage,bibleOptions:bibleOptions,getChapter:getChapter,getCommentaries:getCommentaries,getCommentaryCoverage:getCommentaryCoverage,getDictionaryEntry:getDictionaryEntry,getExegesisSources:getExegesisSources,renderVerse:renderVerse,getModuleByVersion:getModuleByVersion,moduleName:moduleName,init:function(config){notify=config.notify||notify;onUpdated=config.onUpdated||onUpdated;return ready();}};
 })();
