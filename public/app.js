@@ -3283,6 +3283,7 @@ function pb2SearchHistory(term){
 }
 var pb2CommentaryResults=[];
 var pb2DictionaryResults=[];
+var pb2ExegesisResults=[];
 var pb2SearchReader=null;
 function pb2CloseSearchReader(){
  var reader=pb2SearchReader;
@@ -3310,21 +3311,22 @@ function pb2OpenSearchReader(trigger){
  var bibleNote=trigger.hasAttribute("data-bible-note");
  var notebook=bibleNote||trigger.hasAttribute("data-note-reader-index");
  var dictionary=trigger.hasAttribute("data-pb2-dictionary-index");
- var resultAttribute=bibleNote?"data-bible-note":notebook?"data-note-reader-index":dictionary?"data-pb2-dictionary-index":"data-pb2-commentary-index";
+ var exegesis=trigger.hasAttribute("data-pb2-exegesis-index");
+ var resultAttribute=bibleNote?"data-bible-note":notebook?"data-note-reader-index":dictionary?"data-pb2-dictionary-index":exegesis?"data-pb2-exegesis-index":"data-pb2-commentary-index";
  var items=notebook?state.notes.filter(function(note){
   return bibleNote?note.ref===trigger.dataset.bibleNote:(note.ref+" "+note.text).toLowerCase().includes((state.noteFilter||"").toLowerCase());
- }).map(function(note){return {module:"Minha anotação",reference:note.ref,text:note.text};}):dictionary?pb2DictionaryResults:pb2CommentaryResults;
+ }).map(function(note){return {module:"Minha anotação",reference:note.ref,text:note.text};}):dictionary?pb2DictionaryResults:exegesis?pb2ExegesisResults:pb2CommentaryResults;
  var index=bibleNote?0:Number(trigger.getAttribute(resultAttribute));
  if(!Number.isInteger(index)||index<0||index>=items.length)return;
  pb2CloseSearchReader();
  var root=document.createElement("div");
- var reader={root:root,items:items.slice(),index:index,openedIndex:bibleNote?trigger.dataset.bibleNote:index,trigger:trigger,resultAttribute:resultAttribute,label:notebook?"Anotação":dictionary?"Dicionário":"Comentário bíblico"};
+ var reader={root:root,items:items.slice(),index:index,openedIndex:bibleNote?trigger.dataset.bibleNote:index,trigger:trigger,resultAttribute:resultAttribute,label:notebook?"Anotação":dictionary?"Dicionário":exegesis?"Exegese":"Comentário bíblico"};
  pb2SearchReader=reader;
  root.id="pb2-commentary-reader";
  root.className="modal-backdrop pb2-commentary-reader-backdrop";
  root.setAttribute("role","presentation");
  root.innerHTML='<section class="modal pb2-commentary-reader-dialog" role="dialog" aria-modal="true" aria-labelledby="pb2-commentary-reader-module">'+
-  '<header class="pb2-commentary-reader-header"><div class="pb2-commentary-reader-heading"><span class="eyebrow">'+(notebook?"LEITURA DA ANOTAÇÃO":dictionary?"LEITURA DO VERBETE":"LEITURA DO COMENTÁRIO")+'</span><h2 id="pb2-commentary-reader-module"></h2><p id="pb2-commentary-reader-reference"></p></div>'+(notebook?'<button type="button" class="btn primary slim" data-pb2-reader-action="edit-note">Editar anotação</button>':'')+'<button type="button" class="btn slim" data-pb2-reader-action="close" aria-label="Fechar leitor">✕</button></header>'+
+  '<header class="pb2-commentary-reader-header"><div class="pb2-commentary-reader-heading"><span class="eyebrow">'+(notebook?"LEITURA DA ANOTAÇÃO":dictionary?"LEITURA DO VERBETE":exegesis?"LEITURA EXEGÉTICA":"LEITURA DO COMENTÁRIO")+'</span><h2 id="pb2-commentary-reader-module"></h2><p id="pb2-commentary-reader-reference"></p></div>'+(notebook?'<button type="button" class="btn primary slim" data-pb2-reader-action="edit-note">Editar anotação</button>':'')+'<button type="button" class="btn slim" data-pb2-reader-action="close" aria-label="Fechar leitor">✕</button></header>'+
   '<div class="pb2-commentary-reader-scroll" id="pb2-commentary-reader-scroll" tabindex="0"><div class="pb2-commentary-reader-text" id="pb2-commentary-reader-text"></div></div>'+
   '<footer class="pb2-commentary-reader-footer"><span id="pb2-commentary-reader-position" aria-live="polite"></span><div class="pb2-commentary-reader-nav"><button type="button" class="btn" data-pb2-reader-action="previous">← Anterior</button><button type="button" class="btn primary" data-pb2-reader-action="next">Próximo →</button></div></footer>'+
  '</section>';
@@ -3348,7 +3350,7 @@ function pb2OpenSearchReader(trigger){
  root.querySelector('[data-pb2-reader-action="close"]').focus();
 }
 document.addEventListener("click",function(event){
- var result=event.target.closest?.("[data-pb2-commentary-index],[data-pb2-dictionary-index],[data-note-reader-index]");
+ var result=event.target.closest?.("[data-pb2-commentary-index],[data-pb2-dictionary-index],[data-pb2-exegesis-index],[data-note-reader-index]");
  if(!result)return;
  event.preventDefault();
  pb2OpenSearchReader(result);
@@ -4265,7 +4267,8 @@ async function pbInstructorOpenExegesisSources(){
   var seen=new Set();rows=rows.filter(function(r){var k=[r.moduleId,r.area,r.reference,r.content].join("|");if(seen.has(k))return false;seen.add(k);return true;});
   var grouped=new Map();rows.forEach(function(r){if(!grouped.has(r.area))grouped.set(r.area,[]);grouped.get(r.area).push(r);});
   var order=window.PB_EXEGESIS_AREAS.filter(function(area){return grouped.has(area);}).concat(Array.from(grouped.keys()).filter(function(area){return !window.PB_EXEGESIS_AREAS.includes(area);}));
-  list.innerHTML=order.length?order.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3>'+grouped.get(area).map(function(r){return '<article class="module-comment"><strong>'+esc(r.moduleName)+'</strong><p class="tiny muted">'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+'</p><p style="white-space:pre-wrap">'+esc(r.content)+'</p></article>';}).join("")+'</section>';}).join(""):window.PB_EXEGESIS_AREAS.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3><p class="tiny muted">Nenhuma informação encontrada nos módulos instalados.</p></section>';}).join("");
+  pb2ExegesisResults=rows.map(function(r){return {module:r.moduleName,reference:[r.reference,r.work].filter(Boolean).join(" · "),text:r.content,author:r.author,area:r.area};});
+  list.innerHTML=order.length?order.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3>'+grouped.get(area).map(function(r){var index=pb2ExegesisResults.indexOf(pb2ExegesisResults.find(function(x){return x.module===r.moduleName&&x.text===r.content&&x.area===r.area;}));return '<button type="button" class="pb2-commentary-result" data-pb2-exegesis-index="'+index+'"><strong>'+esc(r.moduleName)+'</strong><span class="pb2-commentary-result-preview">'+esc(r.content.slice(0,380))+(r.content.length>380?"…":"")+'</span><span class="pb2-commentary-result-hint">'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+' · Ler conteúdo completo →</span></button>';}).join("")+'</section>';}).join(""):window.PB_EXEGESIS_AREAS.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3><p class="tiny muted">Nenhuma informação encontrada nos módulos instalados.</p></section>';}).join("");
  }catch(e){list.textContent="Erro na consulta local: "+e.message;}
 }
 var pbInstructorChat={key:"",turns:[],pending:false,error:"",controller:null};
