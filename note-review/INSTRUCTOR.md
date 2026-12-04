@@ -24,3 +24,8 @@ Na leitura, os botões **Exegese** e **Instrutor** são ações separadas. Exege
 Os dados de grego/hebraico e morfologia já existentes no módulo STEPBible permanecem a fonte local identificável. O Instrutor deve citar fonte e revisão para afirmações linguísticas quando disponíveis, não inferir morfologia pelo Strong e declarar quando aspecto, sintaxe ou alinhamento não estiverem anotados. Dados do corpus e interpretações da IA são apresentados como categorias diferentes. O capítulo fornecido é contexto auxiliar, não substitui a delimitação do parágrafo pelo gênero e argumento do livro.
 
 A funcionalidade reutiliza o serviço `/api/instrutor`, a autorização de dispositivo e os provedores Gemini/OpenAI já configurados. Não requer chave de IA no site ou APK. A disponibilidade depende da configuração e cota do provedor no Render.
+
+
+## Padrão acadêmico de exegese com comentários
+
+A exegese completa segue esta ordem: delimitação/texto; contexto histórico-cultural; contexto literário e argumento do livro; línguas originais quando verificáveis; léxico/Strong; gramática, morfologia e sintaxe; comparação crítica dos comentários bíblicos efetivamente fornecidos; síntese teológica; referências cruzadas classificadas; síntese exegética; aplicações derivadas do sentido estabelecido. Separar observação textual, dado de fonte, interpretação do comentarista, inferência do Instrutor e aplicação. Comentários são fontes secundárias de diálogo crítico, não substitutos do texto. Identificar autor, obra e trecho somente quando esses metadados forem fornecidos; nunca inventar citação, página ou referência. Declarar quando o acervo não estiver disponível.
