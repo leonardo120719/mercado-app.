@@ -128,26 +128,28 @@ function normalizeDictionary(rows){
  if(!entries.size)throw Error("A tabela dictionary não contém verbetes válidos.");
  return {groups:Array.from(entries.values()),count:entries.size};
 }
+/* Verse-driven lookup: retrieve every installed exegesis entry explicitly
+   linked to the selected verse. Never use words from the verse as search terms. */
 async function getExegesisSources(book,chapter,verse){
  var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),found=[];
+ var chap=Number(chapter),ver=Number(verse);
  await Promise.all(active.map(async function(m){
-  var matches=[];
-  var tx=db.transaction("commentaryEntries","readonly");
+  var matches=[],tx=db.transaction("commentaryEntries","readonly");
   var req=tx.objectStore("commentaryEntries").index("moduleId").openCursor(IDBKeyRange.only(m.id));
   await new Promise(function(resolve,reject){
    req.onerror=function(){reject(req.error||Error("Falha ao pesquisar módulo exegético"));};
    req.onsuccess=function(){
     var c=req.result;if(!c){resolve();return;}
-    var e=c.value, sameBook=e.book===book, globalChapter=Number(e.chapter)===0, sameChapter=Number(e.chapter)===Number(chapter);
-    if(sameBook&&(globalChapter||sameChapter)&&commentaryCovers(e,chapter,verse)){
-     matches.push({moduleId:m.id,moduleName:m.name,author:e.author||m.name,work:e.work||m.name,reference:e.reference||e.marker||"",area:e.area||"Fonte exegética",keywords:e.keywords||[],content:e.content||e.text||""});
+    var e=c.value,hasVerseRange=Number(e.fromVerse)>0||Number(e.toVerse)>0;
+    if(e.book===book&&hasVerseRange&&commentaryCovers(e,chap,ver)){
+     matches.push({moduleId:m.id,moduleName:m.name,author:e.author||m.name,work:e.work||m.name,reference:e.reference||e.marker||"",area:e.area||"Fonte exegética",keywords:e.keywords||[],content:e.content||e.text||"",fromChapter:e.fromChapter,toChapter:e.toChapter,fromVerse:e.fromVerse,toVerse:e.toVerse});
     }
     c.continue();
    };
   });
   found=found.concat(matches);
  }));
- return found.slice(0,500);
+ return found;
 }
 async function getDictionaryEntry(term,moduleId){
  var topic=dictTopic(term);if(!topic)return [];
