@@ -791,6 +791,8 @@ function pbExegesisClassifyCommentary(text,defaultArea){
 }
 /* Exact-reference exegesis retrieval. Only records carrying a verse range
    are shown; all installed Exegesis modules are searched without keyword filters. */
+/* Search every installed Exegesis module by the selected biblical reference.
+   Return all verse-linked records; never use verse words as keyword filters. */
 async function getExegesisSources(book,chapter,verse){
  await loadCatalog();
  var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),results=[];
@@ -4264,22 +4266,21 @@ function pbCoachTiming(minutes){
 }
 
 var pbInstructorSelection=null;
-async function pbInstructorOpenExegesisSources(){
+async async function pbInstructorOpenExegesisSources(){
  var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
  var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(94vw,900px);max-height:88vh;overflow:auto;padding:20px";
- dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Pesquisa inteligente por referência: todos os módulos de Exegese instalados são consultados pelo livro, capítulo e versículo selecionados. Todo o conteúdo vinculado à referência é reunido, sem pesquisa por palavras-chave.</p><div class="pb-local-sources">Consultando módulos de Exegese…</div>';
+ dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Pesquisa por referência bíblica: todos os módulos de Exegese instalados são consultados pelo versículo selecionado. Todo o conteúdo vinculado a esse versículo é reunido, sem pesquisa por palavras-chave.</p><div class="pb-local-sources">Consultando módulos de Exegese…</div>';
  document.body.appendChild(dialog);dialog.querySelector("button").onclick=function(){dialog.close();};dialog.addEventListener("close",function(){dialog.remove();});dialog.showModal();
  var list=dialog.querySelector(".pb-local-sources");
  list.addEventListener("click",function(event){if(event.target.closest("[data-pb2-exegesis-index]"))dialog.close();});
  try{
   await PBModules.ready();
-  var installed=PBModules.getInstalled().filter(function(m){return m.type==="exegesis";});
   var rows=(await Promise.all(selection.numbers.map(function(n){return PBModules.getExegesisSources(selection.book,selection.chapter,n);}))).flat();
   var seen=new Set();rows=rows.filter(function(r){var k=[r.moduleId,r.area,r.reference,r.content].join("|");if(seen.has(k))return false;seen.add(k);return true;});
   pb2ExegesisResults=rows.map(function(r){return {moduleId:r.moduleId,module:r.moduleName,reference:[selection.reference,r.reference,r.work].filter(Boolean).join(" · "),text:r.content,author:r.author,area:r.area,book:selection.book,fromChapter:r.fromChapter||selection.chapter,toChapter:r.toChapter||selection.chapter,fromVerse:r.fromVerse||selection.verse,toVerse:r.toVerse||selection.verse,marker:r.reference||selection.reference};});
   var grouped=new Map();pb2ExegesisResults.forEach(function(r,index){if(!grouped.has(r.area))grouped.set(r.area,[]);grouped.get(r.area).push({item:r,index:index});});
   var order=window.PB_EXEGESIS_AREAS.filter(function(area){return grouped.has(area);}).concat(Array.from(grouped.keys()).filter(function(area){return !window.PB_EXEGESIS_AREAS.includes(area);}));
-  list.innerHTML=order.length?order.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3>'+grouped.get(area).map(function(entry){var r=entry.item;return '<button type="button" class="pb2-commentary-result" data-pb2-exegesis-index="'+entry.index+'"><strong>'+esc(r.module)+'</strong><span class="pb2-commentary-result-preview">'+esc(r.text.slice(0,380))+(r.text.length>380?"…":"")+'</span><span class="pb2-commentary-result-hint">'+esc([r.author,r.reference].filter(Boolean).join(" · "))+' · Ler conteúdo completo →</span></button>';}).join("")+'</section>';}).join(""):'<div class="pb-split-message"><strong>Nenhum conteúdo exegético encontrado para '+esc(selection.reference)+'.</strong><p>Os módulos de Exegese instalados foram consultados pela referência bíblica. Não há conteúdo vinculado a este versículo.</p></div>';
+  list.innerHTML=order.length?order.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3>'+grouped.get(area).map(function(entry){var r=entry.item;return '<button type="button" class="pb2-commentary-result" data-pb2-exegesis-index="'+entry.index+'"><strong>'+esc(r.module)+'</strong><span class="pb2-commentary-result-preview">'+esc(r.text.slice(0,380))+(r.text.length>380?"…":"")+'</span><span class="pb2-commentary-result-hint">'+esc([r.author,r.reference].filter(Boolean).join(" · "))+' · Ler conteúdo completo →</span></button>';}).join("")+'</section>';}).join(""):'<div class="pb-split-message"><strong>Nenhum conteúdo exegético encontrado para '+esc(selection.reference)+'.</strong><p>Os módulos de Exegese instalados foram consultados pela referência bíblica. Não há conteúdo vinculado a esse versículo.</p></div>';
  }catch(e){list.textContent="Erro na consulta local: "+e.message;}
 }
 var pbInstructorChat={key:"",turns:[],pending:false,error:"",controller:null};
