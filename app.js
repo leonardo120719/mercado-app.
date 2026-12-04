@@ -798,17 +798,25 @@ async function getExegesisSources(book,chapter,verse,text){
   var collection=m.type==="commentary"?"commentaries":"lexicon";
   var rows=await request(db.transaction(collection,"readonly").objectStore(collection).index("moduleId").getAll(IDBKeyRange.only(m.id)));
   var selected=rows.filter(function(e){
-   if(e.book!==book)return false;
+   if(e.book&&e.book!==book)return false;
    var from=Number(e.fromChapter||0),to=Number(e.toChapter||from);
-   if(from&&chapter<from||to&&chapter>to)return false;
-   if(from===chapter&&Number(e.fromVerse||0)&&verse<Number(e.fromVerse))return false;
-   if(to===chapter&&Number(e.toVerse||0)&&verse>Number(e.toVerse))return false;
-   var keywords=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
-   return !from||from===chapter||keywords;
+   var fromVerse=Number(e.fromVerse||0),toVerse=Number(e.toVerse||0);
+   var hasPassage=from>0;
+   var verseLinked=hasPassage&&chapter>=from&&chapter<=to&&
+    (chapter!==from||!fromVerse||verse>=fromVerse)&&
+    (chapter!==to||!toVerse||verse<=toVerse);
+   var keywordMatch=(e.keywords||[]).some(function(k){
+    var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    return q&&hay.includes(" "+q+" ");
+   });
+   // Do not show whole-book or generic chapter material just because it shares a book.
+   // Show only a passage that covers the selected verse, or a source explicitly linked
+   // to a term occurring in the selected verse.
+   return verseLinked||keywordMatch;
   });
   return selected.flatMap(function(e){
    var raw=e.content||e.text||"";
-   var sections=m.type==="commentary"?pbExegesisClassifyCommentary(raw,e.area||""): [{area:pbExegesisNormalizeArea(e.area)||"Interpretação e sentido",content:raw}];
+   var sections=m.type==="commentary"?pbExegesisClassifyCommentary(raw,e.area||""):[{area:pbExegesisNormalizeArea(e.area)||"Interpretação e sentido",content:raw}];
    return sections.map(function(section){return {moduleId:m.id,moduleName:m.name,sourceType:m.type,area:pbExegesisNormalizeArea(section.area)||"Interpretação e sentido",author:e.author||m.author||"",work:e.work||m.name,reference:e.marker||e.reference||"",content:section.content};});
   });
  }))).flat();
