@@ -713,7 +713,7 @@ function normalizeExegesis(rows,meta){
 }
 window.PB_EXEGESIS_AREAS=[
  "Contexto histórico","Contexto cultural","Contexto geográfico","Contexto político e social",
- "Contexto literário","Contexto religioso","Autoria e data","Estrutura e gênero literário",
+ "Contexto literário","Contexto religioso","Autoria e data","Destinatários e propósito","Estrutura e gênero literário",
  "Texto original","Gramática e sintaxe","Léxico e palavras-chave","Grego","Hebraico e aramaico",
  "Intertextualidade e referências cruzadas","Teologia bíblica","Interpretação e sentido",
  "Comentários e posições interpretativas","Aplicação"
@@ -724,6 +724,7 @@ function pbExegesisNormalizeArea(value){
   [/histor|historico/,"Contexto histórico"],[/cultur|costume|vida cotidiana/,"Contexto cultural"],
   [/geograf|lugar|topograf/,"Contexto geográfico"],[/politic|social/,"Contexto político e social"],
   [/literar|genero|estrutura/,"Contexto literário"],[/relig|culto|templo|sacerdot/,"Contexto religioso"],
+  [/destinat|leitor original|prop.sito|objetivo|finalidade|ocasi.o da carta|motivo da escrita/,"Destinatários e propósito"],
   [/autoria|autor|data|cronolog/,"Autoria e data"],[/gramat|sintax|morfolog/,"Gramática e sintaxe"],
   [/lexic|palavra|strong|vocabul/,"Léxico e palavras-chave"],[/greg/,"Grego"],[/hebra|arama/,"Hebraico e aramaico"],
   [/intertext|referencia cruzada|citacao|alusão/,"Intertextualidade e referências cruzadas"],
@@ -763,18 +764,53 @@ function pbExegesisSplitCommentary(text,defaultArea){
  if(!sections.length&&defaultArea){var fallback=pbExegesisNormalizeArea(defaultArea);if(fallback)return [{area:fallback,content:source.trim()}];}
  return sections.length?sections:[{area:"Comentários e posições interpretativas",content:source.trim()}];
 }
+function pbExegesisClassifyCommentary(text,defaultArea){
+ var source=String(text||"").replace(/<br\s*\/?>/gi,"\n").replace(/<\/(?:p|div|h[1-6]|li)>/gi,"\n").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ");
+ var headings=pbExegesisSplitCommentary(source,defaultArea);
+ if(headings.length&&headings.some(function(x){return x.area!=="Comentários e posições interpretativas";}))return headings;
+ var rules=[
+  [/autor|autoria|escrito por|quem escreveu|data.{0,20}(?:escrit|compos)|(?:escrit|compos).{0,20}data|destinat.r|leitores originais|prop.sito|objetivo|finalidade|ocasi.o da carta|motivo.{0,20}(?:escrit|carta)|endere[cç]ad[oa]s? a/i,"Autoria e data"],
+  [/grego|hebraico|aramaico|texto original|manuscrito|variante textual|leitura textual/i,"Texto original"],
+  [/(?:palavra|termo|express.o).{0,35}(?:greg|hebra|arama)|(?:greg|hebra|arama).{0,35}(?:significa|palavra|termo)|translitera[cç]|raiz da palavra|sentido lexical|significado de/i,"Léxico e palavras-chave"],
+  [/tempo verbal|voz ativa|voz passiva|modo indicativo|subjuntivo|imperativo|partic.pio|infinitivo|sintaxe|gram.tica|declina[cç]|conjuga[cç]|caso nominativo|genitivo|dativo|acusativo/i,"Gramática e sintaxe"],
+  [/costume|tradi[cç][aã]o|pr.tica cultural|vida cotidiana|vestimenta|casamento|hospitalidade|banquete|moeda|medida|calend.rio/i,"Contexto cultural"],
+  [/imp.rio|governo|rei |imperador|sin.dr|fariseu|saduceu|romano|pol.tic|social|escravid.o|tributo/i,"Contexto político e social"],
+  [/geogr.f|regi.o|cidade|prov.ncia|localidade|dist.ncia|topogr.f|rio |mar da|montanha/i,"Contexto geográfico"],
+  [/contexto hist.r|situa[cç][aã]o hist.r|per.seg|ex.lio|cativeiro|reinado|dinastia|acontecimento/i,"Contexto histórico"],
+  [/estrutura liter.ria|g.n|poesia|par.bola|discurso|narrativa|apocal.ptic|ret.rica|argumento do autor/i,"Contexto literário"]
+ ];
+ var paragraphs=source.split(/\n{1,}|\s{2,}(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/).map(function(x){return x.trim();}).filter(Boolean);
+ var out=[];
+ paragraphs.forEach(function(p){
+  var area="",score=0;
+  rules.forEach(function(rule){var matches=(p.match(new RegExp(rule[0].source,"gi"))||[]).length;if(matches>score){score=matches;area=rule[1];}});
+  if(area&&p.length>=35)out.push({area:area,content:p});
+ });
+ if(out.length)return out;
+ return headings.filter(function(x){return x.content&&x.content.length>=35;});
+}
 async function getExegesisSources(book,chapter,verse,text){
  await loadCatalog();
- var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";});
- function norm(x){return String(x||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();}
- var hay=" "+norm(text).replace(/[^\\p{L}\\p{N}]+/gu," ")+" ";
+ var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis"||m.type==="commentary";});
+ function norm(x){return String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();}
+ var hay=" "+norm(text).replace(/[^\p{L}\p{N}]+/gu," ")+" ";
  var results=(await Promise.all(active.map(async function(m){
-  var rows=await request(db.transaction("lexicon","readonly").objectStore("lexicon").index("moduleId").getAll(IDBKeyRange.only(m.id)));
-  return rows.filter(function(e){
-   var sameBook=e.book===book&&(!Number(e.fromChapter)||commentaryCovers(e,chapter,verse));
-   var keywordMatch=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\\p{L}\\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
-   return sameBook||keywordMatch;
-  }).map(function(e){return {moduleId:m.id,moduleName:m.name,sourceType:"exegesis",area:pbExegesisNormalizeArea(e.area)||"Interpretação e sentido",author:e.author||"",work:e.work||m.name,reference:e.reference||"",content:e.content||e.text||""};});
+  var collection=m.type==="commentary"?"commentaries":"lexicon";
+  var rows=await request(db.transaction(collection,"readonly").objectStore(collection).index("moduleId").getAll(IDBKeyRange.only(m.id)));
+  var selected=rows.filter(function(e){
+   if(e.book!==book)return false;
+   var from=Number(e.fromChapter||0),to=Number(e.toChapter||from);
+   if(from&&chapter<from||to&&chapter>to)return false;
+   if(from===chapter&&Number(e.fromVerse||0)&&verse<Number(e.fromVerse))return false;
+   if(to===chapter&&Number(e.toVerse||0)&&verse>Number(e.toVerse))return false;
+   var keywords=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
+   return !from||from===chapter||keywords;
+  });
+  return selected.flatMap(function(e){
+   var raw=e.content||e.text||"";
+   var sections=m.type==="commentary"?pbExegesisClassifyCommentary(raw,e.area||""): [{area:pbExegesisNormalizeArea(e.area)||"Interpretação e sentido",content:raw}];
+   return sections.map(function(section){return {moduleId:m.id,moduleName:m.name,sourceType:m.type,area:pbExegesisNormalizeArea(section.area)||"Interpretação e sentido",author:e.author||m.author||"",work:e.work||m.name,reference:e.marker||e.reference||"",content:section.content};});
+  });
  }))).flat();
  var seen=new Set();
  return results.filter(function(e){var key=[e.moduleId,e.area,e.reference,e.content].join("|");if(seen.has(key))return false;seen.add(key);return true;})
@@ -4220,7 +4256,7 @@ var pbInstructorSelection=null;
 async function pbInstructorOpenExegesisSources(){
  var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
  var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(94vw,900px);max-height:88vh;overflow:auto;padding:20px";
- dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Fonte exclusiva: módulos de Exegese instalados por você. Os resultados são organizados por área; módulos de comentários bíblicos não são consultados.</p><div class="pb-local-sources">Consultando todos os módulos instalados…</div>';
+ dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Fontes: módulos de Exegese e Comentários instalados. Os comentários são consultados e separados por tipo de informação, mantendo autor, obra e referência.</p><div class="pb-local-sources">Consultando todos os módulos instalados…</div>';
  document.body.appendChild(dialog);dialog.querySelector("button").onclick=function(){dialog.close();};dialog.addEventListener("close",function(){dialog.remove();});dialog.showModal();
  var list=dialog.querySelector(".pb-local-sources");
  try{
