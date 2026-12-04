@@ -62,6 +62,15 @@ jobs:
           echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           test -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+      - name: Validate JavaScript before Android packaging
+        run: |
+          node --check app.js
+          node --check scripture-references.js
+          node --check ebook-modules.js
+          node --check commentary-marks.js
+          node --check window-ui.js
+          node --check split-study.js
+          node --check morphology.js
       - name: Prepare local Pulpito Bible web bundle
         run: |
           mkdir -p www
