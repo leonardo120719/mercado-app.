@@ -4266,7 +4266,7 @@ function pbCoachTiming(minutes){
 }
 
 var pbInstructorSelection=null;
-async async function pbInstructorOpenExegesisSources(){
+async function pbInstructorOpenExegesisSources(){
  var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
  var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(94vw,900px);max-height:88vh;overflow:auto;padding:20px";
  dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Pesquisa por referência bíblica: todos os módulos de Exegese instalados são consultados pelo versículo selecionado. Todo o conteúdo vinculado a esse versículo é reunido, sem pesquisa por palavras-chave.</p><div class="pb-local-sources">Consultando módulos de Exegese…</div>';
