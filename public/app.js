@@ -830,11 +830,47 @@ async function parseZip(file){
   return all;
  }
  if(manifest){
-  var meta=metadata;var kind=meta.type||meta.module&&meta.module.type;var body=entries.find(function(e){return kind==="exegesis"?/(?:exegesis|sources|entries)\.json$/i.test(e.name):kind==="commentary"?/(?:commentaries|comments)\.json$/i.test(e.name):kind==="dictionary"?/(?:dictionary|entries)\.json$/i.test(e.name):/verses\.json$/i.test(e.name);});
-  if(!body)throw Error("O ZIP tem módulo de descrição, mas não os dados .json.");
-  var records=JSON.parse(await body.async("string"));
-  if(!Array.isArray(records))throw Error("O arquivo de dados deve conter uma lista JSON.");
-  return [pickJson(Object.assign({},meta,kind==="exegesis"?{exegesis:records}:kind==="commentary"?{commentaries:records}:kind==="dictionary"?{dictionary:records}:{verses:records}),file.name)];
+  var meta=metadata||{},kind=String(meta.type||meta.module&&meta.module.type||"").toLowerCase();
+  if(kind==="comments")kind="commentary";
+  var outerName=String(file.name||"").toLowerCase();
+  if((/exegesis|exegese/.test(outerName))&&(!kind||kind==="commentary"))kind="exegesis";
+  var jsonFiles=entries.filter(function(e){return /\.json$/i.test(e.name)&&e!==manifest&&!/(?:^|\/)(?:module|manifest)\.json$/i.test(e.name);});
+  var body=null;
+  var preferred=kind==="exegesis"?/(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i.test.bind(/(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i):
+    kind==="commentary"?/(?:^|\/)(?:commentaries|comments|commentary|data)\.json$/i:
+    kind==="dictionary"?/(?:^|\/)(?:dictionary|entries|data)\.json$/i:
+    kind==="bible"?/(?:^|\/)(?:verses|bible|data)\.json$/i:/^$/;
+  if(kind==="exegesis")body=jsonFiles.find(function(e){return /(?:^|\/)(?:exegesis|exegese|sources|entries|data)\.json$/i.test(e.name);});
+  else if(kind==="commentary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:commentaries|comments|commentary|data)\.json$/i.test(e.name);});
+  else if(kind==="dictionary")body=jsonFiles.find(function(e){return /(?:^|\/)(?:dictionary|entries|data)\.json$/i.test(e.name);});
+  else if(kind==="bible")body=jsonFiles.find(function(e){return /(?:^|\/)(?:verses|bible|data)\.json$/i.test(e.name);});
+  body=body||jsonFiles[0];
+  if(!body)throw Error("O ZIP contém o manifesto, mas não possui arquivo JSON com os dados. Arquivos encontrados: "+entries.slice(0,15).map(function(e){return e.name;}).join(", ")+".");
+  var parsedData;
+  try{parsedData=JSON.parse(await body.async("string"));}catch(error){throw Error("O arquivo de dados "+body.name+" não contém JSON válido.");}
+  if(!kind){
+   var base=body.name.split("/").pop().toLowerCase();
+   kind=/exegesis|exegese|sources/.test(base)||/exegesis|exegese/.test(outerName)?"exegesis":
+     /commentar|comments/.test(base)?"commentary":/dictionary|dicionario/.test(base)?"dictionary":
+     /verses|bible/.test(base)?"bible":"";
+  }
+  if(Array.isArray(parsedData)){
+   if(!kind){
+    var sample=parsedData[0]||{};
+    kind=("book" in sample||"book_slug" in sample)&&("chapter" in sample||"chapter_number" in sample)&&("verse" in sample||"verse_number" in sample)?"commentary":"";
+   }
+   if(!kind)throw Error("Não foi possível identificar a categoria dos dados em "+body.name+". Selecione o tipo correto no manifesto do ZIP.");
+   var property=kind==="exegesis"?"exegesis":kind==="commentary"?"commentaries":kind==="dictionary"?"dictionary":kind==="bible"?"verses":"";
+   if(!property)throw Error("Tipo de módulo não reconhecido no manifesto: "+kind+".");
+   return [pickJson(Object.assign({},meta,{type:kind},(function(){var o={};o[property]=parsedData;return o;})()),file.name)];
+  }
+  if(parsedData&&typeof parsedData==="object"){
+   var merged=Object.assign({},parsedData);
+   if(!merged.module&&!merged.metadata)merged.module=meta;
+   if(!merged.type&&!merged.module.type)merged.type=kind;
+   return [pickJson(merged,file.name)];
+  }
+  throw Error("O arquivo de dados "+body.name+" precisa conter um objeto ou uma lista JSON.");
  }
  var first=entries.find(function(e){return /\.json$/i.test(e.name);});
  if(!first)throw Error("ZIP sem banco de dados reconhecido. Arquivos encontrados: "+entries.slice(0,12).map(function(e){return e.name;}).join(", ")+". Use um módulo SQLite3/DB/BBM compatível ou pacote JSON.");
