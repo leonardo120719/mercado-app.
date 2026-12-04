@@ -5379,6 +5379,37 @@ function startBuildUpdateWatcher(){
   });
  }
 }
+async function installPendingExternal(){
+ if(!pendingExternalFile){notify("Nenhum arquivo externo aguardando instalação.");return;}
+ var result=await importFiles([pendingExternalFile],document.getElementById("module-ebook-kind")?.value||"auto");
+ if(result&&!result.problems.length&&!result.cancelled.length&&(result.ok.length||result.duplicates.length)){
+  pendingExternalFile=null;
+  var button=document.getElementById("module-install-pending");if(button)button.hidden=true;
+  if(nativeModuleFiles)try{await nativeModuleFiles.clearPendingModule();}catch(error){}
+ }
+}
+async function receiveExternalModule(){
+ try{
+  if(!window.Capacitor||!window.Capacitor.isNativePlatform||!window.Capacitor.isNativePlatform())return;
+  nativeModuleFiles=nativeModuleFiles||window.Capacitor.registerPlugin("ModuleFiles");
+  var info=await nativeModuleFiles.getPendingModule();
+  if(!info||!info.available||!info.path)return;
+  var localUrl=window.Capacitor.convertFileSrc?window.Capacitor.convertFileSrc(info.path):info.path;
+  var response=await fetch(localUrl);
+  if(!response.ok)throw Error("Não foi possível ler o arquivo recebido pelo Android.");
+  var blob=await response.blob();
+  pendingExternalFile=new File([blob],info.name||"modulo-recebido.zip",{type:info.mimeType||"application/octet-stream"});
+  page("modulos");
+  window.setTimeout(function(){
+   var button=document.getElementById("module-install-pending"),status=document.getElementById("module-status");
+   if(button)button.hidden=false;
+   if(status)status.textContent="Arquivo recebido: "+pendingExternalFile.name+". Escolha o tipo de módulo, confirme a permissão de uso e toque em “Instalar arquivo recebido”.";
+  },250);
+ }catch(error){console.warn("Arquivo externo não pôde ser aberto",error);notify("Não foi possível abrir o arquivo recebido: "+(error.message||String(error)));}
+}
+window.addEventListener("pb-native-module-intent",receiveExternalModule);
+window.addEventListener("load",function(){window.setTimeout(receiveExternalModule,300);},{once:true});
+
 startBuildUpdateWatcher();
 
 })();
