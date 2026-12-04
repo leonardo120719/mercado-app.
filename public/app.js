@@ -764,24 +764,21 @@ function pbExegesisSplitCommentary(text,defaultArea){
  return sections.length?sections:[{area:"Comentários e posições interpretativas",content:source.trim()}];
 }
 async function getExegesisSources(book,chapter,verse,text){
- await loadCatalog();var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";});
- function norm(x){return String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();}
- var hay=" "+norm(text).replace(/[^\p{L}\p{N}]+/gu," ")+" ";
- var exegesis=(await Promise.all(active.map(async function(m){
+ await loadCatalog();
+ var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";});
+ function norm(x){return String(x||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();}
+ var hay=" "+norm(text).replace(/[^\\p{L}\\p{N}]+/gu," ")+" ";
+ var results=(await Promise.all(active.map(async function(m){
   var rows=await request(db.transaction("lexicon","readonly").objectStore("lexicon").index("moduleId").getAll(IDBKeyRange.only(m.id)));
   return rows.filter(function(e){
    var sameBook=e.book===book&&(!Number(e.fromChapter)||commentaryCovers(e,chapter,verse));
-   var keywordMatch=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\p{L}\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
+   var keywordMatch=(e.keywords||[]).some(function(k){var q=norm(k).replace(/[^\\p{L}\\p{N}]+/gu," ").trim();return q&&hay.includes(" "+q+" ");});
    return sameBook||keywordMatch;
   }).map(function(e){return {moduleId:m.id,moduleName:m.name,sourceType:"exegesis",area:pbExegesisNormalizeArea(e.area)||"Interpretação e sentido",author:e.author||"",work:e.work||m.name,reference:e.reference||"",content:e.content||e.text||""};});
  }))).flat();
- var commentaries=await getCommentaries(book,chapter,verse),structured=[];
- commentaries.forEach(function(e){
-  var parts=pbExegesisSplitCommentary(e.text,e.area);
-  parts.forEach(function(part){structured.push({moduleId:e.moduleId,moduleName:e.moduleName,sourceType:"commentary",area:part.area,author:e.author||"",work:e.work||e.moduleName,reference:e.marker||"",content:part.content});});
- });
  var seen=new Set();
- return exegesis.concat(structured).filter(function(e){var key=[e.moduleId,e.area,e.reference,e.content].join("|");if(seen.has(key))return false;seen.add(key);return true;}).sort(function(a,b){return window.PB_EXEGESIS_AREAS.indexOf(a.area)-window.PB_EXEGESIS_AREAS.indexOf(b.area);}).slice(0,400);
+ return results.filter(function(e){var key=[e.moduleId,e.area,e.reference,e.content].join("|");if(seen.has(key))return false;seen.add(key);return true;})
+  .sort(function(a,b){return window.PB_EXEGESIS_AREAS.indexOf(a.area)-window.PB_EXEGESIS_AREAS.indexOf(b.area);}).slice(0,400);
 }
 function pickJson(json,filename){
  var meta=json.module||json.metadata||json;
@@ -4161,7 +4158,7 @@ var pbInstructorSelection=null;
 async function pbInstructorOpenExegesisSources(){
  var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
  var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(94vw,900px);max-height:88vh;overflow:auto;padding:20px";
- dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Fontes locais: módulos de Exegese e Comentários. Os trechos são organizados por área; nenhuma informação é criada por IA.</p><div class="pb-local-sources">Consultando todos os módulos instalados…</div>';
+ dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Fonte exclusiva: módulos de Exegese instalados por você. Os resultados são organizados por área; módulos de comentários bíblicos não são consultados.</p><div class="pb-local-sources">Consultando todos os módulos instalados…</div>';
  document.body.appendChild(dialog);dialog.querySelector("button").onclick=function(){dialog.close();};dialog.addEventListener("close",function(){dialog.remove();});dialog.showModal();
  var list=dialog.querySelector(".pb-local-sources");
  try{
