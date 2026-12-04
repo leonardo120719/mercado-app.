@@ -951,11 +951,23 @@ function installedModule(parsed,filename){
   return normalize(module.file)===normalize(filename)||parsed&&normalize(module.name)===normalize(parsed.name)&&normalize(module.language)===normalize(parsed.language);
  });
 }
-async function importFiles(files){
+function applyModuleInstallKind(item,kind){
+ if(!kind||kind==="auto"||item.type===kind)return item;
+ if(item.ebook)throw Error("O tipo escolhido não corresponde ao formato do livro digital.");
+ if(kind==="exegesis"&&item.type==="commentary"&&!item.alreadySaved){
+  var rows=(item.groups||[]).flatMap(function(group){return (group.entries||[]).map(function(entry){return {book:group.book,chapter:entry.fromChapter,verse:entry.fromVerse,text:entry.text,content:entry.text,reference:entry.reference||entry.marker,area:entry.area,author:entry.author||item.name,work:entry.work||item.name,keywords:entry.keywords||[]};});});
+  var normalized=normalizeExegesis(rows,{name:item.name,title:item.name,area:item.description});
+  return Object.assign({},item,{type:"exegesis",groups:normalized.groups,count:normalized.count,format:item.format+" · Exegese"});
+ }
+ throw Error("O arquivo foi reconhecido como "+item.type+", mas você escolheu "+kind+". Escolha Reconhecimento automático ou selecione a categoria compatível.");
+}
+async function importFiles(files,requestedKind){
  if(busy)return;
  var permission=document.getElementById("module-rights");
  if(!permission||!permission.checked){notify("Confirme que os arquivos foram obtidos legalmente.");return;}
- var indexEbook=document.getElementById("module-ebook-kind")?.value||"auto";
+ var installKind=requestedKind||document.getElementById("module-install-kind")?.value||"auto";
+ var indexEbook=installKind==="ebook"?"ebook":installKind==="commentary-ebook"?"commentary":installKind==="exegesis-ebook"?"exegesis":"auto";
+ var forcedKind=installKind.endsWith("-ebook")||installKind==="ebook"?"auto":installKind;
  busy=true;
  var ok=[],duplicates=[],problems=[],cancelled=[];
  try{
@@ -966,13 +978,16 @@ async function importFiles(files){
     var isEbook=/\.(epub|mobi)$/i.test(file.name);
     var existing=isEbook?(installedModule({type:"ebook",ebook:true},file.name)||installedModule({type:"commentary",ebook:true},file.name)):installedModule(null,file.name);
     if(existing){duplicates.push(existing.name);continue;}
-    if(!isEbook&&window.PBDevBridge&&await window.PBDevBridge.isModule(file)){
+    if(!isEbook&&(installKind==="devotional"||(installKind==="auto"&&window.PBDevBridge&&await window.PBDevBridge.isModule(file)))){
+     if(!window.PBDevBridge)throw Error("O instalador de devocionais não está disponível.");
      var devotional=await window.PBDevBridge.installFile(file);
      if(devotional)ok.push(devotional.title+" ("+devotional.entries.length+" devocionais)");
+     else cancelled.push(file.name);
      continue;
     }
     var parsed=await parseFile(file,indexEbook);
     for(var item of parsed){
+     item=applyModuleInstallKind(item,forcedKind);
      var filename=file.name+(parsed.length>1?"-"+item.abbreviation:"");
      existing=!item.alreadySaved&&installedModule(item,filename);
      if(existing){duplicates.push(existing.name);continue;}
@@ -990,6 +1005,7 @@ async function importFiles(files){
    (problems.length?"Não instalados: "+problems.join("; "):"")+(cancelled.length?" Cancelados: "+cancelled.join("; "):"");
   renderPage();
   notify(duplicates.length?"Módulo já instalado: "+duplicates.join(", "):ok.length?ok.length+" módulo(s) instalado(s).":cancelled.length?"Importação cancelada.":"Não foi possível importar os arquivos.");
+  return {ok:ok,duplicates:duplicates,problems:problems,cancelled:cancelled};
  }finally{busy=false;}
 }
 async function removeModule(id){
@@ -1121,9 +1137,9 @@ function getUiMarkup(){
  '<div class="grid-2"><section class="card card-pad"><div class="panel-heading"><h2 class="section-heading">Instalar arquivos</h2><span class="chip greenish">Local • sem envio para servidor</span></div>'+
  '<label class="module-upload"><span class="module-upload-icon">⇧</span><strong>Escolher ZIP, SQLite3, BBM, JSON, EPUB ou MOBI</strong><span>Importe módulos MyBible, Púlpito Bible ou livros digitais.</span><input id="module-file" type="file" multiple accept=".zip,.sqlite3,.sqlite,.db,.bbm,.json,.epub,.mobi,application/epub+zip,application/x-mobipocket-ebook,application/octet-stream"></label>'+
  '<label class="module-rights"><input id="module-rights" type="checkbox"> <span>Declaro que tenho permissão de utilizar os arquivos e que não vou redistribuir conteúdo protegido sem autorização.</span></label>'+
- '<label class="label" for="module-ebook-kind">Instalar EPUB ou MOBI como</label><select class="field" id="module-ebook-kind"><option value="auto">Reconhecer referências e conectar à Bíblia</option><option value="ebook">Somente livro</option><option value="commentary">Livro e comentário bíblico (revisar vínculos)</option><option value="exegesis">Fonte para exegese (indexar capítulos e assuntos)</option></select><p class="feature-note">Escolha o tipo antes de selecionar os arquivos. O reconhecimento combina nomes completos, abreviações, intervalos, listas, títulos e contexto de capítulo. Confira as associações antes de instalar e informe uma passagem principal para partes sem referência. Citações de apoio são identificadas como citações. EPUB e MOBI de até 32 MB sem DRM são importados para leitura de texto.</p>'+
+ '<label class="label" for="module-install-kind">Categoria do arquivo</label><select class="field" id="module-install-kind"><option value="auto">Reconhecer automaticamente</option><option value="bible">Bíblia</option><option value="dictionary">Dicionário / Strong</option><option value="commentary">Comentário bíblico</option><option value="exegesis">Exegese</option><option value="devotional">Devocional</option><option value="ebook">Livro digital (somente leitura)</option><option value="commentary-ebook">Livro digital + comentário bíblico</option><option value="exegesis-ebook">Livro digital + fonte para exegese</option></select><p class="feature-note">Escolha a categoria antes de selecionar o arquivo. No reconhecimento automático, o Púlpito Bible identifica o formato e a estrutura. EPUB e MOBI permitem reconhecer referências e revisar os vínculos antes de instalar.</p>'+
  '<p class="feature-note">Aceita ZIP contendo *.SQLite3, arquivos SQLite3 avulsos e ZIP/JSON estruturado para Púlpito Bible. Para o Champlin: ZIP de ~38 MB contendo SQLite3 de 124 MB, agora aceito. Módulos grandes são instalados por capítulo e podem exigir espaço e memória do aparelho. Limite: 70 MB por ZIP e 160 MB por SQLite3.</p>'+
- '<div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0"><button class="btn primary" id="module-backup" type="button">↓ Fazer backup dos módulos</button><label class="btn" style="cursor:pointer">↑ Restaurar backup<input id="module-restore" type="file" accept=".json,application/json,text/plain,application/octet-stream" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><p class="feature-note">Salve o backup nos arquivos do celular. Para restaurar, toque em Restaurar backup e procure o arquivo JSON em Downloads, Arquivos ou outra pasta do aparelho.</p><button class="btn" id="module-sample" type="button">↓ Baixar pacote de exemplo</button><p id="module-status" class="module-status" role="status" aria-live="polite">'+clean(lastStatus)+'</p></section>'+
+ '<div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0"><button class="btn primary" id="module-backup" type="button">↓ Fazer backup dos módulos</button><label class="btn" style="cursor:pointer">↑ Restaurar backup<input id="module-restore" type="file" accept=".json,application/json,text/plain,application/octet-stream" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><p class="feature-note">Salve o backup nos arquivos do celular. Para restaurar, toque em Restaurar backup e procure o arquivo JSON em Downloads, Arquivos ou outra pasta do aparelho.</p><button class="btn" id="module-install-pending" type="button" hidden>Instalar arquivo recebido</button><button class="btn" id="module-sample" type="button">↓ Baixar pacote de exemplo</button><p id="module-status" class="module-status" role="status" aria-live="polite">'+clean(lastStatus)+'</p></section>'+
  '<div class="module-categories"><div class="eyebrow" style="margin-top:18px">BIBLIOTECA ORGANIZADA</div><h2 class="section-heading">Meus módulos instalados</h2><p class="subtitle">Cada tipo de material possui sua própria área.</p>'+
  renderModuleCategory("bible","Módulos de Bíblia","Traduções e versões bíblicas instaladas.")+
  renderModuleCategory("dictionary","Módulos de Dicionário","Léxicos, dicionários bíblicos e recursos Strong.")+
@@ -1158,8 +1174,9 @@ async function downloadSample(){
 }
 document.addEventListener("change",function(e){if(e.target&&e.target.id==="module-restore"){var f=e.target.files&&e.target.files[0];if(f)restoreModules(f).catch(function(err){notify("Não foi possível restaurar: "+err.message);});e.target.value="";return;}if(e.target&&e.target.id==="module-file"){var files=Array.from(e.target.files||[]);if(files.length)importFiles(files);e.target.value="";}});
 document.addEventListener("click",function(e){
- var act=e.target&&e.target.closest&&e.target.closest("[data-module-remove],[data-module-activate],[data-module-ebook],[data-module-reindex],#module-sample,#module-backup,#dictionary-search");
+ var act=e.target&&e.target.closest&&e.target.closest("[data-module-remove],[data-module-activate],[data-module-ebook],[data-module-reindex],#module-sample,#module-backup,#dictionary-search,#module-install-pending");
  if(!act)return;
+ if(act.id==="module-install-pending"){installPendingExternal().catch(function(error){notify("Não foi possível instalar o arquivo recebido: "+error.message);});return;}
  if(act.dataset.moduleReindex){reindexEbook(act.dataset.moduleReindex).catch(function(error){notify("Não foi possível reconhecer: "+error.message);});return;}
  if(act.id==="module-backup"){backupModules().catch(function(err){notify("Falha no backup: "+err.message);});return;}if(act.id==="module-sample"){downloadSample();return;}if(act.id==="dictionary-search"){searchDictionaryUi();return;}
  if(act.dataset.moduleRemove){removeModule(act.dataset.moduleRemove);return;}
@@ -5381,7 +5398,7 @@ function startBuildUpdateWatcher(){
 }
 async function installPendingExternal(){
  if(!pendingExternalFile){notify("Nenhum arquivo externo aguardando instalação.");return;}
- var result=await importFiles([pendingExternalFile],document.getElementById("module-ebook-kind")?.value||"auto");
+ var result=await importFiles([pendingExternalFile],document.getElementById("module-install-kind")?.value||"auto");
  if(result&&!result.problems.length&&!result.cancelled.length&&(result.ok.length||result.duplicates.length)){
   pendingExternalFile=null;
   var button=document.getElementById("module-install-pending");if(button)button.hidden=true;
@@ -5392,8 +5409,14 @@ async function receiveExternalModule(){
  try{
   if(!window.Capacitor||!window.Capacitor.isNativePlatform||!window.Capacitor.isNativePlatform())return;
   nativeModuleFiles=nativeModuleFiles||window.Capacitor.registerPlugin("ModuleFiles");
-  var info=await nativeModuleFiles.getPendingModule();
-  if(!info||!info.available||!info.path)return;
+  var info=null;
+  for(var attempt=0;attempt<30;attempt++){
+   info=await nativeModuleFiles.getPendingModule();
+   if(info&&info.available&&info.path)break;
+   if(!info||!info.processing)return;
+   await new Promise(function(resolve){window.setTimeout(resolve,300);});
+  }
+  if(!info||!info.available||!info.path)throw Error("O Android ainda não disponibilizou o arquivo recebido. Tente abrir o arquivo novamente.");
   var localUrl=window.Capacitor.convertFileSrc?window.Capacitor.convertFileSrc(info.path):info.path;
   var response=await fetch(localUrl);
   if(!response.ok)throw Error("Não foi possível ler o arquivo recebido pelo Android.");
@@ -5403,7 +5426,7 @@ async function receiveExternalModule(){
   window.setTimeout(function(){
    var button=document.getElementById("module-install-pending"),status=document.getElementById("module-status");
    if(button)button.hidden=false;
-   if(status)status.textContent="Arquivo recebido: "+pendingExternalFile.name+". Escolha o tipo de módulo, confirme a permissão de uso e toque em “Instalar arquivo recebido”.";
+   if(status)status.textContent="Arquivo recebido: "+pendingExternalFile.name+". Escolha a categoria, confirme a permissão de uso e toque em “Instalar arquivo recebido”.";
   },250);
  }catch(error){console.warn("Arquivo externo não pôde ser aberto",error);notify("Não foi possível abrir o arquivo recebido: "+(error.message||String(error)));}
 }
