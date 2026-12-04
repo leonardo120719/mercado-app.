@@ -806,6 +806,10 @@ function pbExegesisClassifyCommentary(text,defaultArea){
    are shown; all installed Exegesis modules are searched without keyword filters. */
 /* Search every installed Exegesis module by the selected biblical reference.
    Return all verse-linked records; never use verse words as keyword filters. */
+/* Search every installed Exegesis module for the selected verse, then
+   enrich it only with book-level historical/cultural/literary metadata
+   extracted from installed Commentary modules. Verse commentary is excluded
+   from this metadata path. */
 async function getExegesisSources(book,chapter,verse){
  await loadCatalog();
  var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";}),results=[];
@@ -819,9 +823,42 @@ async function getExegesisSources(book,chapter,verse){
    results.push({moduleId:m.id,moduleName:m.name,sourceType:"exegesis",area:pbExegesisNormalizeArea(e.area)||"Fonte exegética",author:e.author||m.author||m.name,work:e.work||m.name,reference:e.marker||e.reference||"",content:raw,fromChapter:e.fromChapter,toChapter:e.toChapter,fromVerse:e.fromVerse,toVerse:e.toVerse});
   });
  }));
+ var metadataAreas=["Contexto histórico","Contexto cultural","Contexto geográfico","Contexto político e social","Contexto literário","Contexto religioso","Autoria e data","Destinatários e propósito","Estrutura e gênero literário"];
+ var commentModules=modules.filter(function(m){return m.type==="commentary";});
+ await Promise.all(commentModules.map(async function(m){
+  var candidates=[];
+  function addMetadataEntry(e){
+   /* No verse-linked commentary: only introductory/book-level records. */
+   if(e.book!==book||Number(e.fromVerse)>0||Number(e.toVerse)>0)return;
+   var raw=String(e.text||e.content||"").trim();if(!raw)return;
+   var sections=pbExegesisClassifyCommentary(raw,e.area||"");
+   sections.forEach(function(section){
+    if(!metadataAreas.includes(section.area)||!String(section.content||"").trim())return;
+    candidates.push({moduleId:m.id,moduleName:m.name,sourceType:"commentary-metadata",area:section.area,author:e.author||m.author||m.name,work:e.work||m.name,reference:e.marker||e.reference||"Introdução do livro",content:String(section.content).trim(),fromChapter:e.fromChapter||0,toChapter:e.toChapter||0,fromVerse:0,toVerse:0});
+   });
+  }
+  if(m.storage==="entries-v1"){
+   await new Promise(function(resolve,reject){
+    var tx=db.transaction("commentaryEntries","readonly");
+    var req=tx.objectStore("commentaryEntries").index("moduleId").openCursor(IDBKeyRange.only(m.id));
+    req.onerror=function(){reject(req.error||Error("Falha ao percorrer comentários de "+m.name));};
+    req.onsuccess=function(){var c=req.result;if(!c){resolve();return;}addMetadataEntry(c.value);c.continue();};
+    tx.onabort=function(){reject(tx.error||Error("Consulta de dados históricos interrompida"));};
+   });
+  }else{
+   var row=await request(db.transaction("commentaries","readonly").objectStore("commentaries").get(m.id+"/"+book));
+   (row&&row.entries||[]).forEach(addMetadataEntry);
+  }
+  results=results.concat(candidates);
+ }));
  var seen=new Set();
- return results.filter(function(e){var k=[e.moduleId,e.area,e.reference,e.content].join("|");if(seen.has(k))return false;seen.add(k);return true;})
-  .sort(function(a,b){return window.PB_EXEGESIS_AREAS.indexOf(a.area)-window.PB_EXEGESIS_AREAS.indexOf(b.area);});
+ return results.filter(function(e){
+  var k=[e.moduleId,e.sourceType,e.area,e.reference,e.content].join("|");
+  if(seen.has(k))return false;seen.add(k);return true;
+ }).sort(function(a,b){
+  var ai=window.PB_EXEGESIS_AREAS.indexOf(a.area),bi=window.PB_EXEGESIS_AREAS.indexOf(b.area);
+  return (ai<0?999:ai)-(bi<0?999:bi);
+ });
 }
 function pickJson(json,filename){
  var meta=json.module||json.metadata||json;
