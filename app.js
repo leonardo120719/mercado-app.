@@ -786,10 +786,10 @@ function pickJson(json,filename){
  var bible=Array.isArray(json.verses)?json.verses:Array.isArray(json.data)?json.data:null;
  var comments=Array.isArray(json.commentaries)?json.commentaries:Array.isArray(json.comments)?json.comments:null;
  var dictionary=Array.isArray(json.dictionary)?json.dictionary:Array.isArray(json.entries)?json.entries:null;
- var exegesis=Array.isArray(json.exegesis)?json.exegesis:Array.isArray(json.sources)?json.sources:null;
+ var exegesis=Array.isArray(json.exegesis)?json.exegesis:Array.isArray(json.sources)?json.sources:Array.isArray(json.verses)&&String((json.module||json.metadata||json).format||"").toLowerCase()==="pulpito-exegesis-v1"?json.verses:null;
  if(!kind)kind=bible?"bible":comments?"commentary":exegesis?"exegesis":dictionary?"dictionary":"";
  if(kind==="comments")kind="commentary";
- var rows=kind==="exegesis"?(json.exegesis||json.sources||json.entries):kind==="bible"?bible:kind==="commentary"?comments:dictionary;
+ var rows=kind==="exegesis"?(json.exegesis||json.sources||json.entries||((json.module||json.metadata||json).format==="pulpito-exegesis-v1"?json.verses:null)):kind==="bible"?bible:kind==="commentary"?comments:dictionary;
  if(!Array.isArray(rows))throw Error("O JSON não contém versículos, comentários ou verbetes.");
  var normalized=kind==="exegesis"?normalizeExegesis(rows,meta):kind==="bible"?normalizeBible(rows):kind==="commentary"?normalizeCommentaries(rows):kind==="dictionary"?normalizeDictionary(rows):null;
  if(!normalized)throw Error("Tipo de módulo não reconhecido: "+kind);
