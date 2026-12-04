@@ -735,16 +735,33 @@ function pbExegesisNormalizeArea(value){
  return window.PB_EXEGESIS_AREAS.includes(value)?value:"";
 }
 function pbExegesisSplitCommentary(text,defaultArea){
- var lines=String(text||"").split(/\r?\n/),sections=[],current=null;
- var heading=/^\s{0,4}(?:#{1,4}\s*)?(?:\[([^\]]+)\]|([^:]{3,75}):)\s*$/;
- lines.forEach(function(line){
-  var m=heading.exec(line),area=m&&pbExegesisNormalizeArea(m[1]||m[2]);
-  if(area){if(current&&current.content.trim())sections.push(current);current={area:area,content:""};}
-  else if(current)current.content+=line+"\n";
- });
- if(current&&current.content.trim())sections.push(current);
- if(!sections.length&&defaultArea){var area=pbExegesisNormalizeArea(defaultArea);if(area)return [{area:area,content:String(text||"")}];}
- return sections.length?sections:[{area:"Comentários e posições interpretativas",content:String(text||"")}];
+ var source=String(text||"").replace(/<br\s*\/?>/gi,"\n").replace(/<\/(?:p|div|h[1-6]|li)>/gi,"\n");
+ source=source.replace(/<[^>]*>/g,"").replace(/&nbsp;/gi," ");
+ var labels=PB_EXEGESIS_AREAS.concat(["Contexto histórico-cultural","Contexto bíblico","Análise textual","Análise sintática","Palavras-chave","Estrutura literária"]);
+ var alternatives=labels.map(function(x){return x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}).join("|");
+ var headingRe=new RegExp("(?:^|\\n|\\s{2,})("+alternatives+")\\s*(?::|[-–—]\\s*)","gi");
+ var sections=[],matches=Array.from(source.matchAll(headingRe));
+ if(matches.length){
+  for(var i=0;i<matches.length;i++){
+   var m=matches[i],begin=m.index+m[0].lastIndexOf(m[1])+m[1].length+m[0].slice(m[0].lastIndexOf(m[1])+m[1].length).length;
+   var finish=i+1<matches.length?matches[i+1].index:source.length;
+   var area=pbExegesisNormalizeArea(m[1])||m[1];
+   var content=source.slice(begin,finish).trim();
+   if(content)sections.push({area:area,content:content});
+  }
+ }
+ if(!sections.length){
+  var lines=source.split(/\r?\n/),current=null;
+  lines.forEach(function(line){
+   var value=line.trim().replace(/^#{1,4}\s*/,"").replace(/:$/,"");
+   var area=pbExegesisNormalizeArea(value);
+   if(area){if(current&&current.content.trim())sections.push(current);current={area:area,content:""};}
+   else if(current)current.content+=line+"\n";
+  });
+  if(current&&current.content.trim())sections.push(current);
+ }
+ if(!sections.length&&defaultArea){var fallback=pbExegesisNormalizeArea(defaultArea);if(fallback)return [{area:fallback,content:source.trim()}];}
+ return sections.length?sections:[{area:"Comentários e posições interpretativas",content:source.trim()}];
 }
 async function getExegesisSources(book,chapter,verse,text){
  await loadCatalog();var db=await dbOpen(),active=modules.filter(function(m){return m.type==="exegesis";});
