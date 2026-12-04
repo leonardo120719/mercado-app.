@@ -4081,21 +4081,14 @@ function pbCoachTiming(minutes){
 }
 
 var pbInstructorSelection=null;
-async function pbInstructorOpenExegesisSources(form,prompt){
- var selection=Object.assign({},pbInstructorContext()),numbers=selection.numbers.slice(0,12),rows=[];
- var old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
- document.body.insertAdjacentHTML("beforeend",'<div class="pb-exegesis-modal-backdrop" id="pb-exegesis-sources-modal"><section class="card card-pad pb-exegesis-modal" role="dialog" aria-modal="true"><div class="panel-heading"><h2>Fontes dos módulos de exegese</h2><button type="button" class="btn slim" data-exegesis-close>Fechar</button></div><p class="feature-note">Passagem: '+esc(selection.reference)+'. Consultando todos os módulos exegéticos instalados…</p><div id="pb-exegesis-source-list">Carregando fontes…</div><div class="row"><button type="button" class="btn primary" data-exegesis-continue>Gerar exegese com estas fontes</button><button type="button" class="btn" data-exegesis-close>Cancelar</button></div></section></div>');
- var list=document.getElementById("pb-exegesis-source-list");
- try{
-  if(window.PBModules&&PBModules.getExegesisSources){var batches=await Promise.all(numbers.map(function(n){return PBModules.getExegesisSources(selection.book,selection.chapter,n);}));rows=batches.flat().slice(0,160);}
-  if(list)list.innerHTML=rows.length?rows.map(function(r){return '<article class="module-comment"><strong>'+esc(r.moduleName||"Módulo exegético")+'</strong><p class="tiny muted">'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+'</p><p style="white-space:pre-wrap">'+esc(r.content||"")+'</p></article>';}).join(""):'<p class="feature-note">Nenhuma fonte correspondente foi encontrada nos módulos exegéticos instalados para esta passagem. Você ainda pode gerar a exegese, mas a IA deverá informar essa ausência.</p>';
- }catch(error){if(list)list.textContent="Não foi possível consultar os módulos: "+(error.message||String(error));}
- var modal=document.getElementById("pb-exegesis-sources-modal");if(modal)modal.addEventListener("click",function(e){
-  if(e.target===modal||e.target.closest("[data-exegesis-close]")){modal.remove();return;}
-  if(e.target.closest("[data-exegesis-continue]")){modal.remove();form.elements.question.value=prompt;form.requestSubmit();}
- });
+async function pbInstructorOpenExegesisSources(){
+ var selection=pbInstructorContext(),old=document.getElementById("pb-exegesis-sources-modal");if(old)old.remove();
+ var dialog=document.createElement("dialog");dialog.id="pb-exegesis-sources-modal";dialog.style.cssText="width:min(92vw,850px);max-height:85vh;overflow:auto;padding:20px";
+ dialog.innerHTML='<div class="panel-heading"><h2>Exegese — '+esc(selection.reference)+'</h2><button class="btn" type="button">Fechar</button></div><p>Consulta local aos módulos de exegese</p><div class="pb-local-sources">Consultando…</div>';
+ document.body.appendChild(dialog);dialog.querySelector("button").onclick=function(){dialog.close();};dialog.addEventListener("close",function(){dialog.remove();});dialog.showModal();
+ var list=dialog.querySelector(".pb-local-sources");
+ try{await PBModules.ready();var rows=(await Promise.all(selection.numbers.map(function(n){return PBModules.getExegesisSources(selection.book,selection.chapter,n);}))).flat();var seen=new Set();rows=rows.filter(function(r){var k=JSON.stringify(r);if(seen.has(k))return false;seen.add(k);return true;});list.innerHTML=rows.length?rows.map(function(r){return '<article class="module-comment"><strong>'+esc(r.moduleName)+'</strong><p>'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+'</p><p style="white-space:pre-wrap">'+esc(r.content)+'</p></article>';}).join(""):'<p>Nenhuma fonte encontrada nos módulos de exegese instalados.</p>';}catch(e){list.textContent="Erro na consulta local: "+e.message;}
 }
-
 var pbInstructorChat={key:"",turns:[],pending:false,error:"",controller:null};
 var pbInstructorPrompts=[
  ["Análise completa","Faça uma análise completa desta passagem, explicando a ideia central, contexto, palavras e verbos relevantes, ligações bíblicas, interpretação, Pais da Igreja verificáveis e aplicação."],
@@ -4178,9 +4171,7 @@ function pbOpenExegesisVerse(number){
  var verse=latestChapter.verses.find(function(v){return Number(v.number)===n;});if(!verse)return;
  state.selectedVerse=n;
  pbInstructorSelection={book:state.book,chapter:state.chapter,numbers:[n],version:state.version,reference:pbInstructorReference(activeBook.name,state.chapter,[n]),text:activeBook.name+" "+state.chapter+":"+n+" — "+String(verse.text||"").replace(/<[^>]*>/g,"")};
- page("instrutor");
- var form=document.getElementById("pb-instructor-ai");
- if(form){form.elements.question.value=pbInstructorPrompts[6][1];if(noteReviewConnection().accessCode)form.requestSubmit();else noteReviewSettings();}
+ pbInstructorOpenExegesisSources();
 }
 document.addEventListener("click",function(event){
  var button=event.target.closest&&event.target.closest("[data-pb-exegesis-verse]");if(!button)return;
@@ -4189,9 +4180,7 @@ document.addEventListener("click",function(event){
 function pbOpenExegesisSelection(){
  var numbers=selectionNumbers();if(!numbers.length)numbers=[state.selectedVerse||1];
  pbInstructorSelection={book:state.book,chapter:state.chapter,numbers:numbers,version:state.version,reference:pbInstructorReference(activeBook.name,state.chapter,numbers),text:selectedVerseText()};
- state.selectedVerse=numbers[0];page("instrutor");
- var form=document.getElementById("pb-instructor-ai");
- if(form){form.elements.question.value=pbInstructorPrompts[6][1];if(noteReviewConnection().accessCode)form.requestSubmit();else noteReviewSettings();}
+ state.selectedVerse=numbers[0];pbInstructorOpenExegesisSources();
 }
 function pbInstructorContext(){
  return pbInstructorSelection||{book:state.book,chapter:state.chapter,numbers:[state.selectedVerse||1],version:state.version,reference:activeBook.name+" "+state.chapter+":"+(state.selectedVerse||1),text:""};
@@ -4240,6 +4229,7 @@ document.addEventListener("submit",async function(event){
  var form=event.target;if(form.id!=="pb-instructor-ai")return;event.preventDefault();
  var chat=pbInstructorChat;if(chat.pending)return;
  var question=form.elements.question.value.trim()||pbInstructorPrompts[0][1];
+ if(question===pbInstructorPrompts[6][1]||question.indexOf("EXEGESE ACADÊMICA")>=0){pbInstructorOpenExegesisSources();return;}
  if(!noteReviewConnection().accessCode){noteReviewSettings();return;}
  var selection=Object.assign({},pbInstructorContext());
  var history=chat.turns.slice(-6).map(function(t){return {role:t.role,text:t.text.slice(0,1800)};});
