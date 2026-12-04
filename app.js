@@ -3308,9 +3308,15 @@ function pb2RenderSearchReader(reader){
  root.querySelector("#pb2-commentary-reader-module").textContent=item.module||reader.label;
  root.querySelector("#pb2-commentary-reader-reference").textContent=item.reference||"";
  root.querySelector("#pb2-commentary-reader-position").textContent=(reader.index+1)+" de "+reader.items.length;
- root.querySelector("#pb2-commentary-reader-text").textContent=item.text||"";
- if(reader.resultAttribute==="data-pb2-commentary-index")root.querySelector("#pb2-commentary-reader-text").innerHTML=window.PBConnections.linkifyText(item.text||"",[],false,{book:item.book,chapter:item.fromChapter});
- if(window.PBCommentMarks&&reader.resultAttribute==="data-pb2-commentary-index")window.PBCommentMarks.attach(root.querySelector("#pb2-commentary-reader-text"),item,{book:item.book,chapter:item.fromChapter,verse:item.fromVerse,name:(books.find(function(b){return b.slug===item.book;})||{}).name});
+ var textNode=root.querySelector("#pb2-commentary-reader-text");
+ textNode.textContent=item.text||"";
+ if(reader.resultAttribute==="data-pb2-commentary-index"||reader.resultAttribute==="data-pb2-exegesis-index"){
+  var context={book:item.book,chapter:item.fromChapter,verse:item.fromVerse,name:(books.find(function(b){return b.slug===item.book;})||{}).name||item.book};
+  textNode.innerHTML=window.PBConnections.linkifyText(item.text||"",[],false,context);
+  if(typeof highlightCommentaryScripture==="function")textNode.innerHTML=highlightCommentaryScripture(textNode.innerHTML);
+  if(typeof highlightOriginalLanguage==="function")textNode.innerHTML=highlightOriginalLanguage(textNode.innerHTML);
+ }
+ if(window.PBCommentMarks&&(reader.resultAttribute==="data-pb2-commentary-index"||reader.resultAttribute==="data-pb2-exegesis-index"))window.PBCommentMarks.attach(textNode,item,{book:item.book,chapter:item.fromChapter,verse:item.fromVerse,name:(books.find(function(b){return b.slug===item.book;})||{}).name||item.book});
  root.querySelector('[data-pb2-reader-action="previous"]').disabled=reader.index===0;
  root.querySelector('[data-pb2-reader-action="next"]').disabled=reader.index===reader.items.length-1;
  root.querySelector("#pb2-commentary-reader-scroll").scrollTop=0;
@@ -4275,7 +4281,7 @@ async function pbInstructorOpenExegesisSources(){
   var seen=new Set();rows=rows.filter(function(r){var k=[r.moduleId,r.area,r.reference,r.content].join("|");if(seen.has(k))return false;seen.add(k);return true;});
   var grouped=new Map();rows.forEach(function(r){if(!grouped.has(r.area))grouped.set(r.area,[]);grouped.get(r.area).push(r);});
   var order=window.PB_EXEGESIS_AREAS.filter(function(area){return grouped.has(area);}).concat(Array.from(grouped.keys()).filter(function(area){return !window.PB_EXEGESIS_AREAS.includes(area);}));
-  pb2ExegesisResults=rows.map(function(r){return {module:r.moduleName,reference:[r.reference,r.work].filter(Boolean).join(" · "),text:r.content,author:r.author,area:r.area};});
+  pb2ExegesisResults=rows.map(function(r){return {moduleId:r.moduleId,module:r.moduleName,reference:[selection.reference,r.reference,r.work].filter(Boolean).join(" · "),text:r.content,author:r.author,area:r.area,book:selection.book,fromChapter:selection.chapter,toChapter:selection.chapter,fromVerse:selection.verse,toVerse:selection.verse,marker:r.reference||selection.reference};});
   list.innerHTML=order.length?order.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3>'+grouped.get(area).map(function(r){var index=pb2ExegesisResults.indexOf(pb2ExegesisResults.find(function(x){return x.module===r.moduleName&&x.text===r.content&&x.area===r.area;}));return '<button type="button" class="pb2-commentary-result" data-pb2-exegesis-index="'+index+'"><strong>'+esc(r.moduleName)+'</strong><span class="pb2-commentary-result-preview">'+esc(r.content.slice(0,380))+(r.content.length>380?"…":"")+'</span><span class="pb2-commentary-result-hint">'+esc([r.author,r.work,r.reference].filter(Boolean).join(" · "))+' · Ler conteúdo completo →</span></button>';}).join("")+'</section>';}).join(""):window.PB_EXEGESIS_AREAS.map(function(area){return '<section class="pb-exegesis-area"><h3>'+esc(area)+'</h3><p class="tiny muted">Nenhuma informação encontrada nos módulos instalados.</p></section>';}).join("");
  }catch(e){list.textContent="Erro na consulta local: "+e.message;}
 }
