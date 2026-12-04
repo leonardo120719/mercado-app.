@@ -708,8 +708,21 @@ async function parseSQLite(buffer,filename){
  }finally{if(db)db.close();}
 }
 function normalizeExegesis(rows,meta){
- var entries=[];rows.forEach(function(r,i){var ref=String(r.reference||r.passage||"");var resolved=null;if(!r.book&&window.PBScriptureRefs&&ref){try{resolved=window.PBScriptureRefs.find(ref)[0]||null;}catch(e){}}var book=ensureBook(r.book||r.book_slug||r.book_number)||(resolved&&resolved.book)||"",chapter=Number(r.chapter||r.chapter_number||resolved&&resolved.chapter||0),verse=Number(r.verse||r.verse_number||resolved&&resolved.verse||0),content=simplifyText(r.content??r.text??r.definition??"");var keywords=[r.topic,r.word,r.strong,r.subject,r.title].concat(Array.isArray(r.keywords)?r.keywords:String(r.keywords||"").split(/[;,|]/)).filter(Boolean).map(String);var entry={topic:String(i),book:book,fromChapter:chapter,toChapter:Number(r.chapter_to||chapter),fromVerse:verse,toVerse:Number(r.verse_to||0),keywords:keywords,area:String(r.area||r.category||meta.area||"Fontes exegéticas"),author:String(r.author||meta.author||""),work:String(r.work||meta.name||meta.title||""),reference:ref||String(r.page||r.section||""),content:content};if(entry.content&&(entry.book||entry.keywords.length))entries.push(entry);});
- if(!entries.length)throw Error("Informe referências bíblicas ou palavras-chave nas fontes exegéticas.");return {groups:entries,count:entries.length};
+ var entries=[];
+ rows.forEach(function(r,i){
+  var ref=String(r.reference||r.passage||r.ref||"");
+  var resolved=null,book=ensureBook(r.book||r.book_slug||r.book_number||r.book_id);
+  if(window.PBScriptureRefs&&ref){try{resolved=window.PBScriptureRefs.find(ref)[0]||null;}catch(e){}}
+  if(!book&&resolved)book=resolved.book;
+  var chapter=Number(r.chapter||r.chapter_number||r.fromChapter||r.chapter_from||resolved&&resolved.chapter||0);
+  var verse=Number(r.verse||r.verse_number||r.fromVerse||r.verse_from||resolved&&resolved.verse||0);
+  var content=simplifyText(r.content??r.text??r.definition??r.commentary??"");
+  var keywords=[r.topic,r.word,r.strong,r.subject,r.title].concat(Array.isArray(r.keywords)?r.keywords:String(r.keywords||"").split(/[;,|]/)).filter(Boolean).map(String);
+  var entry={topic:String(i),book:book,fromChapter:chapter,toChapter:Number(r.toChapter||r.chapter_to||r.chapter_number_to||chapter),fromVerse:verse,toVerse:Number(r.toVerse||r.verse_to||r.verse_number_to||0),keywords:keywords,area:String(r.area||r.category||r.section||meta.area||"Fonte exegética"),author:String(r.author||meta.author||""),work:String(r.work||r.title||meta.name||meta.title||""),reference:ref||String(r.page||r.section||""),content:content};
+  if(entry.content&&entry.book&&entry.fromChapter>0&&entry.fromVerse>0)entries.push(entry);
+ });
+ if(!entries.length)throw Error("O módulo de Exegese não contém registros vinculados a livro, capítulo e versículo. Inclua referências como João 1:1 ou campos book/chapter/verse.");
+ return {groups:entries,count:entries.length};
 }
 window.PB_EXEGESIS_AREAS=[
  "Contexto histórico","Contexto cultural","Contexto geográfico","Contexto político e social",
@@ -981,11 +994,12 @@ async function saveModule(parsed,filename){
  var store=tx.objectStore(collection);oldKeys.forEach(function(key){store.delete(key);});
  parsed.groups.forEach(function(group,gi){
   if(parsed.type==="exegesis"){
-   (group.entries||[]).forEach(function(entry,ei){
-    var ch=Number(entry.fromChapter)||0,verse=Number(entry.fromVerse)||0;
-    var key=id+"/"+group.book+"/"+ch+"/"+verse+"/"+gi+"/"+ei;
-    store.put({key:key,moduleId:id,book:group.book,chapter:ch,fromChapter:ch,toChapter:Number(entry.toChapter)||ch,fromVerse:verse,toVerse:Number(entry.toVerse)||0,marker:entry.marker||"",author:entry.author||parsed.name,work:entry.work||parsed.name,reference:entry.reference||"",area:entry.area||parsed.description||"Fonte exegética",keywords:entry.keywords||[],text:entry.text||""});
-   });
+   /* normalizeExegesis returns one normalized verse record per group (not
+      {book,entries:[]}): persist that record and map content -> text. */
+   var entry=group,book=entry.book,ch=Number(entry.fromChapter)||0,verse=Number(entry.fromVerse)||0;
+   if(!book||!ch||!verse||!entry.content)return;
+   var key=id+"/"+book+"/"+ch+"/"+verse+"/"+gi;
+   store.put({key:key,moduleId:id,book:book,chapter:ch,fromChapter:ch,toChapter:Number(entry.toChapter)||ch,fromVerse:verse,toVerse:Number(entry.toVerse)||verse,marker:entry.reference||"",author:entry.author||parsed.name,work:entry.work||parsed.name,reference:entry.reference||"",area:entry.area||parsed.description||"Fonte exegética",keywords:entry.keywords||[],text:entry.content});
   }else{
    var key=parsed.type==="dictionary"?id+"/"+group.topic:id+"/"+group.book+(parsed.type==="bible"?"/"+group.chapter:"");
    store.put(Object.assign({key:key,moduleId:id},group));
