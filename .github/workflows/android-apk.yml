@@ -293,6 +293,8 @@ jobs:
                   </provider>'''
           if 'androidx.core.content.FileProvider' not in s:
               s=s.replace('</application>',provider+'\n    </application>',1)
+          p.write_text(s)
+          PY
           # Register supported external module/document sharing with Android.
           python3 - <<'PY'
           from pathlib import Path
