@@ -1793,7 +1793,7 @@ function picker(force){
   var input=session.root.querySelector("#pb-dictionary-module-filter"),list=session.root.querySelector("#pb-dictionary-choices");
   if(input)input.value="";
   if(list)list.innerHTML=choices("");
-  if(input)input.focus();
+  /* O teclado só deve abrir após toque direto no campo. */
  }
 }
 function labels(){
@@ -4744,7 +4744,7 @@ function openBibleSearch(){
   }
  });
  root.addEventListener("change",function(event){if(event.target.id==="pb-bible-search-version")bibleSearch.versionChosen=true;});
- document.body.appendChild(root);root.querySelector("#pb-bible-search-query").focus();
+ document.body.appendChild(root);
  window.PBModules.ready().then(function(){
   if(bibleSearch?.root!==root||bibleSearch.job)return;
   var field=root.querySelector("#pb-bible-search-version"),previous=field.value;
@@ -5241,8 +5241,7 @@ render();readBooks();
    const paneId=PBReaderMultiWindow.openTool(type,{
     reference:{book:state.book,chapter:state.chapter,verse:state.selectedVerse||1}
    });
-   const pane=document.getElementById(paneId+"-content");
-   (pane?.querySelector("[data-pbmw-term]")||pane||MAIN).focus();
+   /* Não transferir foco ao abrir uma janela de estudo. */
   });
  }
 
@@ -5360,7 +5359,7 @@ render();readBooks();
   input.value="";
   paint();
   dialog.showModal();
-  input.focus();
+  /* O campo recebe foco apenas quando o usuário toca nele. */
   return true;
  }
 
