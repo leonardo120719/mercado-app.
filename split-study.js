@@ -58,7 +58,7 @@ function menu(force){
  picker.hidden=!show;button.setAttribute("aria-expanded",String(show));
  if(show){
   var field=current.root.querySelector("#pb-split-filter");
-  if(field){field.value="";showChoices("");field.focus();}
+  if(field){field.value="";showChoices("");}
  }
 }
 function renderRows(rows,ctx,selected,terms){
